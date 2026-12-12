@@ -265,3 +265,24 @@ fn an_earlier_low_power_account_reads_as_low_and_stays_readable_to_them() {
         serde_json::from_value(json!({"name": "c", "user_id": 3, "performance": "turbo"})).unwrap();
     assert_eq!(odd.performance(), Performance::High, "an unknown level is the default");
 }
+
+#[test]
+fn background_fps_caps_default_when_missing_or_malformed() {
+    let missing: Account = serde_json::from_value(json!({"name": "a", "user_id": 1})).unwrap();
+    assert_eq!((missing.unfocused_fps, missing.minimized_fps), (30, 1));
+
+    let bad: Account = serde_json::from_value(
+        json!({"name": "b", "user_id": 2, "unfocused_fps": "fast", "minimized_fps": -1}),
+    )
+    .unwrap();
+    assert_eq!((bad.unfocused_fps, bad.minimized_fps), (30, 1));
+
+    let uncapped: Account = serde_json::from_value(
+        json!({"name": "c", "user_id": 3, "unfocused_fps": 0, "minimized_fps": 15}),
+    )
+    .unwrap();
+    assert_eq!((uncapped.unfocused_fps, uncapped.minimized_fps), (0, 15));
+    let written = serde_json::to_value(&uncapped).unwrap();
+    assert_eq!(written["unfocused_fps"], 0);
+    assert_eq!(written["minimized_fps"], 15);
+}

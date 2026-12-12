@@ -16,6 +16,7 @@ use super::crashes::{ClientCrash, Crashes};
 use super::performance::Performance;
 use super::process::{Output, ProcessView, Runner, last_line};
 use super::{CordialError, clients, engine, quality, session};
+use crate::accounts::{DEFAULT_MINIMIZED_FPS, DEFAULT_UNFOCUSED_FPS};
 use crate::keyring::{Attrs, Keyring};
 use crate::macros::{cage_window, nested, relay};
 use crate::paths::Paths;
@@ -29,7 +30,7 @@ pub const STARTUP_CHECK: Duration = Duration::from_secs(5);
 pub const SECRET_KINDS: [&str; 2] = ["identity", "cookies"];
 
 /// How one client is started.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ClientOpts {
     /// In a cage of its own, where macros can reach it.
     pub nested: bool,
@@ -39,6 +40,22 @@ pub struct ClientOpts {
     /// desktop by the window: inside a cage the client would only see the
     /// cage's.
     pub display_hz: Option<u32>,
+    /// Frame cap while the window is unfocused (0 = no cap).
+    pub unfocused_fps: u32,
+    /// Frame cap while the window is minimized (0 = no cap).
+    pub minimized_fps: u32,
+}
+
+impl Default for ClientOpts {
+    fn default() -> Self {
+        ClientOpts {
+            nested: false,
+            performance: Performance::default(),
+            display_hz: None,
+            unfocused_fps: DEFAULT_UNFOCUSED_FPS,
+            minimized_fps: DEFAULT_MINIMIZED_FPS,
+        }
+    }
 }
 
 /// A running client's window.
@@ -168,6 +185,12 @@ impl CordialProfiles {
     ) -> Result<(), CordialError> {
         self.clear_legacy_low_power_flags(profile)?;
         let mut env = engine::env(&engine::load_settings(&self.paths.cordial_shell_json()));
+        if opts.unfocused_fps > 0 {
+            env.push(("CORDIAL_UNFOCUSED_FPS".into(), opts.unfocused_fps.to_string()));
+        }
+        if opts.minimized_fps > 0 {
+            env.push(("CORDIAL_MINIMIZED_FPS".into(), opts.minimized_fps.to_string()));
+        }
         env = engine::with_performance(env, opts.performance, opts.display_hz);
         match opts.performance.slider() {
             Some(level) => quality::set(&self.path(profile), level)?,
@@ -204,6 +227,7 @@ impl CordialProfiles {
             }
             Some(status) => {
                 let tail = read_tail(&log_path);
+                super::crashes::log_exit(&log_path, status);
                 Err(CordialError::ExitedAtOnce {
                     reason: if tail.is_empty() { format!("exit status {status}") } else { tail },
                     log: log_path.display().to_string(),

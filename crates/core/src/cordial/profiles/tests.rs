@@ -118,12 +118,25 @@ fn a_client_that_stays_up_is_launched_with_its_log_rotated() {
     let (argv, env) = &w.runner.spawned()[0];
     assert_eq!(argv, &engine::client_argv("cordial-run", &p, Some("roblox://x"), &build()));
     assert!(env.contains(&("CORDIAL_SECRET_STORE".into(), "keyring".into())));
+    assert!(env.contains(&("CORDIAL_UNFOCUSED_FPS".into(), "30".into())));
+    assert!(env.contains(&("CORDIAL_MINIMIZED_FPS".into(), "1".into())));
     assert_eq!(fs::read_to_string(logs.join("rbxmgr-7.log.1")).unwrap(), "old run");
     assert!(!flags(&w, &p).exists(), "a normal client writes no flags");
 }
 
+#[test]
+fn zero_background_fps_leaves_its_env_var_unset() {
+    let w = world();
+    let p = Profile::named("rbxmgr-7");
+    let opts = ClientOpts { unfocused_fps: 0, minimized_fps: 0, ..ClientOpts::default() };
+    w.profiles.launch(&p, None, &build(), opts).unwrap();
+    let (_, env) = &w.runner.spawned()[0];
+    assert!(env.iter().all(|(k, _)| k != "CORDIAL_UNFOCUSED_FPS"));
+    assert!(env.iter().all(|(k, _)| k != "CORDIAL_MINIMIZED_FPS"));
+}
+
 fn at(performance: Performance, nested: bool) -> ClientOpts {
-    ClientOpts { nested, performance, display_hz: Some(144) }
+    ClientOpts { nested, performance, display_hz: Some(144), ..ClientOpts::default() }
 }
 
 #[test]

@@ -185,6 +185,8 @@ impl Window {
                     nested: a.nested,
                     performance: a.performance(),
                     display_hz,
+                    unfocused_fps: a.unfocused_fps,
+                    minimized_fps: a.minimized_fps,
                 };
                 accounts.push(LaunchAccount { id, label: a.name.clone(), opts });
             }

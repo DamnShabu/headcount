@@ -269,7 +269,36 @@ fn launching(w: &Window, panel: &Panel, acct: &Account) -> gtk::Box {
     perf_box.append(&detail);
     perf_box.append(&ds::next_launch());
     sec.append(&ds::sfield("Performance", &perf_box, None));
+
+    let weak = w.weak();
+    let unfocused = fps_spin(acct.unfocused_fps, move |fps| {
+        if let Some(w) = weak.upgrade() {
+            w.set_unfocused_fps(id, fps);
+        }
+    });
+    sec.append(&ds::sfield("Unfocused FPS", &unfocused, None));
+
+    let weak = w.weak();
+    let minimized = fps_spin(acct.minimized_fps, move |fps| {
+        if let Some(w) = weak.upgrade() {
+            w.set_minimized_fps(id, fps);
+        }
+    });
+    sec.append(&ds::sfield(
+        "Minimized FPS",
+        &minimized,
+        Some("Frame cap while the window is in the background or minimized. 0 = no limit."),
+    ));
     sec
+}
+
+fn fps_spin(value: u32, on_change: impl Fn(u32) + 'static) -> gtk::SpinButton {
+    let spin = gtk::SpinButton::with_range(0.0, 1000.0, 1.0);
+    spin.add_css_class("cx-input");
+    spin.set_halign(Align::Start);
+    spin.set_value(f64::from(value));
+    spin.connect_value_changed(move |s| on_change(s.value_as_int().clamp(0, 1000) as u32));
+    spin
 }
 
 /// What a performance level does, under its control.

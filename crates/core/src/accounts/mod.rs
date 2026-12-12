@@ -20,7 +20,7 @@ use crate::roblox::{AccountGames, Game, merge_favorites};
 use crate::types::{InvalidLabel, Label, PlaceId, User, UserId};
 
 pub use labels::unique_label;
-pub use model::{Account, Group, StoredSession};
+pub use model::{Account, DEFAULT_MINIMIZED_FPS, DEFAULT_UNFOCUSED_FPS, Group, StoredSession};
 pub use time::{relative_time, stamp};
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -274,6 +274,18 @@ impl AccountStore {
     pub fn set_performance(&mut self, id: UserId, level: Performance) {
         if let Ok(a) = self.get_mut(id) {
             a.set_performance(level);
+        }
+    }
+
+    pub fn set_unfocused_fps(&mut self, id: UserId, fps: u32) {
+        if let Ok(a) = self.get_mut(id) {
+            a.unfocused_fps = fps;
+        }
+    }
+
+    pub fn set_minimized_fps(&mut self, id: UserId, fps: u32) {
+        if let Ok(a) = self.get_mut(id) {
+            a.minimized_fps = fps;
         }
     }
 

@@ -12,6 +12,9 @@ use crate::cordial::Performance;
 use crate::roblox::Game;
 use crate::types::{Label, PlaceId, UserId};
 
+pub const DEFAULT_UNFOCUSED_FPS: u32 = 30;
+pub const DEFAULT_MINIMIZED_FPS: u32 = 1;
+
 /// One account: an index entry, never a secret -- its session lives in the
 /// keyring under its label.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -76,6 +79,20 @@ pub struct Account {
     /// Picked up front when a join link comes from the browser.
     #[serde(default, deserialize_with = "lenient", skip_serializing_if = "is_false")]
     pub join_links: bool,
+    /// Frame cap while the window is unfocused (0 = no cap).
+    #[serde(
+        default = "default_unfocused_fps",
+        deserialize_with = "lenient_unfocused_fps",
+        skip_serializing_if = "is_default_unfocused_fps"
+    )]
+    pub unfocused_fps: u32,
+    /// Frame cap while the window is minimized (0 = no cap).
+    #[serde(
+        default = "default_minimized_fps",
+        deserialize_with = "lenient_minimized_fps",
+        skip_serializing_if = "is_default_minimized_fps"
+    )]
+    pub minimized_fps: u32,
     #[serde(flatten)]
     pub extra: Map<String, Value>,
 }
@@ -103,6 +120,8 @@ impl Account {
             follow: None,
             group: None,
             join_links: false,
+            unfocused_fps: DEFAULT_UNFOCUSED_FPS,
+            minimized_fps: DEFAULT_MINIMIZED_FPS,
             extra: Map::new(),
         }
     }
@@ -171,6 +190,35 @@ fn yes() -> bool {
 
 fn is_false(b: &bool) -> bool {
     !b
+}
+
+fn default_unfocused_fps() -> u32 {
+    DEFAULT_UNFOCUSED_FPS
+}
+
+fn default_minimized_fps() -> u32 {
+    DEFAULT_MINIMIZED_FPS
+}
+
+fn is_default_unfocused_fps(v: &u32) -> bool {
+    *v == DEFAULT_UNFOCUSED_FPS
+}
+
+fn is_default_minimized_fps(v: &u32) -> bool {
+    *v == DEFAULT_MINIMIZED_FPS
+}
+
+fn lenient_u32<'de, D: Deserializer<'de>>(d: D, default: u32) -> Result<u32, D::Error> {
+    let v = Value::deserialize(d)?;
+    Ok(u32::deserialize(v).unwrap_or(default))
+}
+
+fn lenient_unfocused_fps<'de, D: Deserializer<'de>>(d: D) -> Result<u32, D::Error> {
+    lenient_u32(d, DEFAULT_UNFOCUSED_FPS)
+}
+
+fn lenient_minimized_fps<'de, D: Deserializer<'de>>(d: D) -> Result<u32, D::Error> {
+    lenient_u32(d, DEFAULT_MINIMIZED_FPS)
 }
 
 /// Entries from a JSON list: the ones that read as `T`, and the ones that do

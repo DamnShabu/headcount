@@ -22,6 +22,10 @@ pub fn env(settings: &Map<String, Value>) -> Vec<(String, String)> {
     let text = |k: &str| settings.get(k).and_then(Value::as_str);
     let flag = |k: &str| settings.get(k).and_then(Value::as_bool);
     let mut env = vec![("CORDIAL_SECRET_STORE", "keyring".to_owned())];
+    if flag("touch_ui") != Some(true) {
+        // Hide the mobile touch UI on touch-capable devices (e.g. Steam Deck); real touches still work.
+        env.push(("CORDIAL_INPUT_TOUCH", "0".into()));
+    }
     if flag("gamemode") == Some(false) {
         env.push(("CORDIAL_GAMEMODE", "0".into()));
     }
@@ -222,6 +226,7 @@ mod tests {
             env(&s),
             pairs(&[
                 ("CORDIAL_SECRET_STORE", "keyring"),
+                ("CORDIAL_INPUT_TOUCH", "0"),
                 ("CORDIAL_GAMEMODE", "0"),
                 ("CORDIAL_THROTTLE", "visible"),
                 ("CORDIAL_POINTER_ACCEL", "unlocked"),
@@ -242,6 +247,7 @@ mod tests {
             env(&s),
             pairs(&[
                 ("CORDIAL_SECRET_STORE", "keyring"),
+                ("CORDIAL_INPUT_TOUCH", "0"),
                 ("CORDIAL_TITLE_BAR", "hidden"),
                 ("CORDIAL_POINTER_ACCEL", "always"),
                 ("CORDIAL_GRAPHICS", "vulkan"),
@@ -260,13 +266,25 @@ mod tests {
             env(&s),
             pairs(&[
                 ("CORDIAL_SECRET_STORE", "keyring"),
+                ("CORDIAL_INPUT_TOUCH", "0"),
                 ("CORDIAL_NO_FULLSCREEN_CONFINE", "1"),
                 ("CORDIAL_THEME", "system"),
                 ("CORDIAL_FPS_CAP", "144"),
             ])
         );
         let defaults = map(json!({"fullscreen_confine": true, "theme": "stacked", "fps_cap": 0}));
-        assert_eq!(env(&defaults), pairs(&[("CORDIAL_SECRET_STORE", "keyring")]));
+        assert_eq!(
+            env(&defaults),
+            pairs(&[("CORDIAL_SECRET_STORE", "keyring"), ("CORDIAL_INPUT_TOUCH", "0")])
+        );
+    }
+
+    #[test]
+    fn touch_ui_opt_out_leaves_cordial_input_touch_unset() {
+        let off = env(&map(json!({})));
+        assert_eq!(value(&off, "CORDIAL_INPUT_TOUCH"), ["0"]);
+        let on = env(&map(json!({"touch_ui": true})));
+        assert!(value(&on, "CORDIAL_INPUT_TOUCH").is_empty());
     }
 
     fn value<'a>(env: &'a [(String, String)], key: &str) -> Vec<&'a str> {
@@ -280,6 +298,7 @@ mod tests {
             with_performance(chosen, Performance::Low, Some(144)),
             pairs(&[
                 ("CORDIAL_SECRET_STORE", "keyring"),
+                ("CORDIAL_INPUT_TOUCH", "0"),
                 ("CORDIAL_THROTTLE", "unfocused"),
                 ("CORDIAL_PRESENT_MODE", "fifo"),
                 ("CORDIAL_GAMEMODE", "0"),
@@ -314,7 +333,11 @@ mod tests {
         let fifo = env(&map(json!({"present_mode": "fifo"})));
         assert_eq!(
             with_nested(fifo),
-            pairs(&[("CORDIAL_SECRET_STORE", "keyring"), ("CORDIAL_PRESENT_MODE", "mailbox")])
+            pairs(&[
+                ("CORDIAL_SECRET_STORE", "keyring"),
+                ("CORDIAL_INPUT_TOUCH", "0"),
+                ("CORDIAL_PRESENT_MODE", "mailbox"),
+            ])
         );
         let low = with_nested(with_performance(env(&map(json!({}))), Performance::Low, None));
         assert_eq!(value(&low, "CORDIAL_PRESENT_MODE"), ["mailbox"]);
@@ -326,7 +349,10 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let bad = dir.path().join("shell.json");
         std::fs::write(&bad, "{nope").unwrap();
-        assert_eq!(env(&load_settings(&bad)), pairs(&[("CORDIAL_SECRET_STORE", "keyring")]));
+        assert_eq!(
+            env(&load_settings(&bad)),
+            pairs(&[("CORDIAL_SECRET_STORE", "keyring"), ("CORDIAL_INPUT_TOUCH", "0")])
+        );
         assert!(load_settings(&dir.path().join("missing.json")).is_empty());
     }
 

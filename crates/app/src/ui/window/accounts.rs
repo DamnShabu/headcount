@@ -360,6 +360,16 @@ impl Window {
         self.save_accounts();
     }
 
+    pub fn set_unfocused_fps(&self, id: UserId, fps: u32) {
+        self.state_mut().accounts.set_unfocused_fps(id, fps);
+        self.save_accounts();
+    }
+
+    pub fn set_minimized_fps(&self, id: UserId, fps: u32) {
+        self.state_mut().accounts.set_minimized_fps(id, fps);
+        self.save_accounts();
+    }
+
     /// Its rows and the details redraw it: nothing is rebuilt.
     pub fn set_performance(&self, id: UserId, level: rbxmgr_core::cordial::Performance) {
         self.state_mut().accounts.set_performance(id, level);

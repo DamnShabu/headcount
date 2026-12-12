@@ -62,7 +62,7 @@ pub fn is_up(display_file: &Path) -> bool {
 /// gone the link refuses connections, whoever gets its name next. The link's
 /// path goes in as `$0`, never into the script.
 pub fn cage_argv(display_file: &Path, argv: &[String]) -> Vec<String> {
-    let script = r#"f="$0"; mkdir -p "${f%/*}"; ln -f "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" "$f"; "$@"; rm -f "$f""#;
+    let script = r#"f="$0"; mkdir -p "${f%/*}"; ln -f "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" "$f"; "$@"; rc=$?; rm -f "$f"; exit $rc"#;
     let mut out: Vec<String> = ["cage", "--", "sh", "-c", script].map(String::from).into();
     out.push(display_file.display().to_string());
     out.extend_from_slice(argv);

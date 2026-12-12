@@ -3,6 +3,7 @@
 //! that explains it, rather than the row quietly going back to stopped.
 
 use std::fs;
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -31,14 +32,29 @@ pub struct ClientCrash {
 impl ClientCrash {
     /// What ended it, in words.
     pub fn how(&self) -> String {
-        match self.status - 128 {
-            6 => "It aborted (SIGABRT).".to_owned(),
-            9 => "It was killed (SIGKILL), often for running out of memory.".to_owned(),
-            11 => "It crashed (segmentation fault).".to_owned(),
-            n if n > 0 && n < 64 => format!("It was ended by signal {n}."),
-            _ => format!("It exited with status {}.", self.status),
-        }
+        how(self.status)
     }
+}
+
+/// What ended a client with `status`, in words.
+pub(super) fn how(status: i32) -> String {
+    match status - 128 {
+        6 => "It aborted (SIGABRT).".to_owned(),
+        9 => "It was killed (SIGKILL), often for running out of memory.".to_owned(),
+        11 => "It crashed (segmentation fault).".to_owned(),
+        n if n > 0 && n < 64 => format!("It was ended by signal {n}."),
+        _ => format!("It exited with status {status}."),
+    }
+}
+
+/// Append one line to the client's log recording how it exited; write errors
+/// are ignored so a missing or unwritable log never hides the exit itself.
+pub(super) fn log_exit(log: &Path, status: i32) {
+    let Ok(mut file) = fs::OpenOptions::new().append(true).open(log) else {
+        return;
+    };
+    let stamp = chrono::Local::now().format("%Y-%m-%d %H:%M:%S");
+    let _ = writeln!(file, "[headcount {stamp}] client exited: {}", how(status));
 }
 
 /// Whether a client's exit status is a crash rather than an ordinary end:
@@ -66,6 +82,7 @@ impl Crashes {
                     Err(_) => return,
                 }
             };
+            log_exit(&log, status);
             if is_crash(status) {
                 let tail = tail(&log);
                 if let Ok(mut f) = found.lock() {
@@ -128,17 +145,32 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let log = dir.path().join("1.log");
         let lines: Vec<String> = (0..TAIL_LINES + 20).map(|n| format!("line {n}")).collect();
-        fs::write(&log, lines.join("\n")).unwrap();
+        fs::write(&log, format!("{}\n", lines.join("\n"))).unwrap();
         let crashes = Crashes::default();
         let profile = Profile::of(UserId(1));
         crashes.watch(profile.clone(), Box::new(Ends(vec![None, Some(139)])), log.clone());
         let found = wait_for(&crashes);
         assert_eq!(found.len(), 1);
         assert_eq!((&found[0].profile, found[0].status, &found[0].log), (&profile, 139, &log));
-        assert!(found[0].tail.ends_with(&format!("line {}", TAIL_LINES + 19)));
+        assert!(found[0].tail.contains(&format!("line {}", TAIL_LINES + 19)));
+        assert!(found[0].tail.contains("[headcount "));
         assert!(!found[0].tail.contains("line 19\n"));
         assert!(found[0].how().contains("segmentation fault"));
         assert!(crashes.take().is_empty());
+    }
+
+    #[test]
+    fn a_clean_exit_is_not_kept_but_is_logged() {
+        let dir = tempfile::tempdir().unwrap();
+        let log = dir.path().join("1.log");
+        fs::write(&log, "started\n").unwrap();
+        let crashes = Crashes::default();
+        crashes.watch(Profile::of(UserId(1)), Box::new(Ends(vec![Some(0)])), log.clone());
+        thread::sleep(Duration::from_millis(200));
+        assert!(crashes.take().is_empty());
+        let contents = fs::read_to_string(&log).unwrap();
+        assert!(contents.contains("[headcount "));
+        assert!(contents.contains("client exited: It exited with status 0."));
     }
 
     #[test]
