@@ -167,7 +167,7 @@ impl Launcher {
             )));
         }
         let profile = self.profiles.seed(&user, cookie).map_err(|e| failed(&e))?;
-        self.profiles.launch(&profile, url, build, a.opts).map_err(|e| failed(&e))?;
+        self.profiles.launch(&profile, url, build, a.opts.clone()).map_err(|e| failed(&e))?;
         Ok(user)
     }
 }

@@ -171,6 +171,9 @@ impl Window {
         target: Option<(Option<PlaceId>, Option<ServerId>)>,
     ) {
         let display_hz = monitor_hz();
+        // One token, for the first client: tokens are single-use, and the
+        // first account is the one a single-account launch is about.
+        let mut token = activation_token();
         let (accounts, joining, place, server) = {
             let mut s = self.state_mut();
             let mut accounts = Vec::new();
@@ -187,6 +190,7 @@ impl Window {
                     display_hz,
                     unfocused_fps: a.unfocused_fps,
                     minimized_fps: a.minimized_fps,
+                    activation_token: token.take(),
                 };
                 accounts.push(LaunchAccount { id, label: a.name.clone(), opts });
             }
@@ -413,6 +417,21 @@ impl Window {
 /// clients run at. Read here rather than by the client: a macro-ready one
 /// sees only its cage's output, never the monitor's.
 /// The refresh rate of the fastest monitor, which High and Max run at.
+/// A fresh xdg-activation token from this window's last click, on Wayland.
+/// Not on X11, where GDK would start a startup-notification sequence the
+/// client never completes.
+fn activation_token() -> Option<String> {
+    use gtk::prelude::*;
+    let display = gtk::gdk::Display::default()?;
+    if display.type_().name() != "GdkWaylandDisplay" {
+        return None;
+    }
+    display
+        .app_launch_context()
+        .startup_notify_id(None::<&gtk::gio::AppInfo>, &[])
+        .map(String::from)
+}
+
 pub fn monitor_hz() -> Option<u32> {
     use gtk::prelude::*;
     let monitors = gtk::gdk::Display::default()?.monitors();

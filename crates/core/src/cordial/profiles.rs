@@ -30,7 +30,7 @@ pub const STARTUP_CHECK: Duration = Duration::from_secs(5);
 pub const SECRET_KINDS: [&str; 2] = ["identity", "cookies"];
 
 /// How one client is started.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ClientOpts {
     /// In a cage of its own, where macros can reach it.
     pub nested: bool,
@@ -44,6 +44,10 @@ pub struct ClientOpts {
     pub unfocused_fps: u32,
     /// Frame cap while the window is minimized (0 = no cap).
     pub minimized_fps: u32,
+    /// A one-use xdg-activation token from the click that started it, so the
+    /// compositor lets its window take focus. Without one KWin may open it
+    /// unfocused, where gamepad play runs under `unfocused_fps` (#68).
+    pub activation_token: Option<String>,
 }
 
 impl Default for ClientOpts {
@@ -54,6 +58,7 @@ impl Default for ClientOpts {
             display_hz: None,
             unfocused_fps: DEFAULT_UNFOCUSED_FPS,
             minimized_fps: DEFAULT_MINIMIZED_FPS,
+            activation_token: None,
         }
     }
 }
@@ -190,6 +195,10 @@ impl CordialProfiles {
         }
         if opts.minimized_fps > 0 {
             env.push(("CORDIAL_MINIMIZED_FPS".into(), opts.minimized_fps.to_string()));
+        }
+        // Not into a cage: the cage is the window the desktop sees.
+        if let Some(token) = opts.activation_token.as_ref().filter(|_| !opts.nested) {
+            env.push(("XDG_ACTIVATION_TOKEN".into(), token.clone()));
         }
         env = engine::with_performance(env, opts.performance, opts.display_hz);
         match opts.performance.slider() {

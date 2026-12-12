@@ -125,6 +125,26 @@ fn a_client_that_stays_up_is_launched_with_its_log_rotated() {
 }
 
 #[test]
+fn the_activation_token_reaches_a_plain_client_but_not_a_cage() {
+    let w = world();
+    let p = Profile::named("rbxmgr-7");
+    let token = Some("tok".to_string());
+    w.profiles
+        .launch(
+            &p,
+            None,
+            &build(),
+            ClientOpts { activation_token: token.clone(), ..ClientOpts::default() },
+        )
+        .unwrap();
+    let opts = ClientOpts { activation_token: token, nested: true, ..ClientOpts::default() };
+    w.profiles.launch(&p, None, &build(), opts).unwrap();
+    let spawned = w.runner.spawned();
+    assert!(spawned[0].1.contains(&("XDG_ACTIVATION_TOKEN".into(), "tok".into())));
+    assert!(spawned[1].1.iter().all(|(k, _)| k != "XDG_ACTIVATION_TOKEN"));
+}
+
+#[test]
 fn zero_background_fps_leaves_its_env_var_unset() {
     let w = world();
     let p = Profile::named("rbxmgr-7");
