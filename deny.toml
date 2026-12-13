@@ -26,6 +26,9 @@ ignore = [
     { id = "RUSTSEC-2026-0370", reason = "zvariant: merged into zbus 6; move with the zbus 6 migration" },
     { id = "RUSTSEC-2026-0371", reason = "zbus_names: merged into zbus 6; move with the zbus 6 migration" },
     { id = "RUSTSEC-2026-0372", reason = "zvariant_derive: merged into zbus 6; move with the zbus 6 migration" },
+    # chrono: unmaintained, no vulnerability, no replacement release; used for
+    # timestamps throughout. Move to `jiff` or `time` as its own change.
+    { id = "RUSTSEC-2026-0543", reason = "chrono unmaintained; no safe upgrade exists" },
 ]
 
 [licenses]
