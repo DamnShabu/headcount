@@ -18,7 +18,7 @@
 #
 # Patches (source.json's "patches", applied in order):
 #   0002  cordial-fetch.
-#   0003  zip 9 and rustls 0.23.46, for their security advisories.
+#   (0003, zip 9 and rustls 0.23.46, is upstream from 0.26.x on.)
 #   Commit them to the fork and this list is empty.
 #
 # Keeping the cursor inside a fullscreen window is the fork's own (4de9752,

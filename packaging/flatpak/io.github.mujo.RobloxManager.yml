@@ -145,7 +145,7 @@ modules:
         CC: clang
         CXX: clang++
         CARGO_HOME: /run/build/cordial/cargo
-        CORDIAL_GIT_SHA: c297d56-mujo
+        CORDIAL_GIT_SHA: 8ab89fe-mujo
     build-commands:
       # mcpelauncher-linker reaches bionic's headers through symlinks in
       # include/ (android -> ../bionic/libc/include/android/, and eight more).
@@ -179,7 +179,7 @@ modules:
       # with it.
       - type: git
         url: https://github.com/DamnShabu/stacked
-        commit: c297d56832bae8a5666eb04f17e10e7f61cd02e2
+        commit: 8ab89fe8e0ac0d71f7c17a736fc3cb9779f09f27
         disable-submodules: true
       - type: git
         url: https://github.com/ChristopherHX/libjnivm
@@ -191,8 +191,6 @@ modules:
         dest: third_party/mcpelauncher-linker
       - type: patch
         path: ../../cordial/0002-cordial-fetch-cli.patch
-      - type: patch
-        path: ../../cordial/0003-zip-9-rustls.patch
       - cordial-cargo-sources.json
 
   # -- the manager ----------------------------------------------------------
