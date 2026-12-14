@@ -3,7 +3,6 @@
 //! for them.
 
 use std::collections::HashMap;
-use std::fs;
 use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
@@ -129,19 +128,17 @@ pub enum IconError {
     NotAUniverse(String),
 }
 
+/// A unique temporary per write: two fetches of the same id at once must not
+/// share one `.tmp` and race on the rename.
 fn write_atomically(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    if let Some(dir) = path.parent() {
-        fs::create_dir_all(dir)?;
-    }
-    let tmp = path.with_extension("png.tmp");
-    fs::write(&tmp, bytes)?;
-    fs::rename(&tmp, path)
+    crate::json_file::write_bytes(path, bytes)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::roblox::http::canned::Canned;
+    use std::fs;
 
     #[test]
     fn only_finished_icons_are_used() {

@@ -121,6 +121,10 @@ impl Keyring {
 
     /// Re-file an account's cookie under its new label.
     pub fn move_cookie(&self, old: &Label, new: &Label) -> Result<(), KeyringError> {
+        // Setting then dropping the same label would delete the cookie.
+        if old == new {
+            return Ok(());
+        }
         self.set_cookie(new, &self.cookie(old)?)?;
         self.drop_cookie(old)
     }
@@ -262,5 +266,13 @@ mod tests {
         assert_eq!(k.cookie(&label("new ✓")).unwrap().expose(), "c");
         assert!(matches!(k.cookie(&label("old")), Err(KeyringError::NoCookie(_))));
         assert_eq!(mem.items().len(), 1);
+    }
+
+    #[test]
+    fn moving_a_cookie_onto_its_own_label_keeps_it() {
+        let (k, _) = keyring();
+        k.set_cookie(&label("same"), &Cookie::new("c")).unwrap();
+        k.move_cookie(&label("same"), &label("same")).unwrap();
+        assert_eq!(k.cookie(&label("same")).unwrap().expose(), "c");
     }
 }

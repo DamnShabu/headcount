@@ -78,6 +78,15 @@ impl DbusSecrets {
         Ok(session)
     }
 
+    /// Close a session [`Self::session`] opened. The service keeps every
+    /// unclosed one until the connection drops, and a launch asks for the
+    /// cookie every few seconds. Best-effort: the secret was already moved.
+    fn close(&self, session: &OwnedObjectPath) {
+        if let Ok(p) = self.proxy(session.as_ref(), "org.freedesktop.Secret.Session") {
+            let _ = p.call::<_, _, ()>("Close", &());
+        }
+    }
+
     /// Unlocked items carrying at least `attrs`: the service matches a
     /// subset, so an entry secret-tool wrote with an extra xdg:schema is
     /// found too.
@@ -142,10 +151,11 @@ impl Secrets for DbusSecrets {
         let Some(item) = self.search(attrs)?.into_iter().next() else {
             return Ok(None);
         };
-        let secrets: HashMap<OwnedObjectPath, Secret> = self
-            .service()?
-            .call("GetSecrets", &(vec![item.clone()], self.session()?))
-            .map_err(service)?;
+        let session = self.session()?;
+        let secrets: Result<HashMap<OwnedObjectPath, Secret>, _> =
+            self.service()?.call("GetSecrets", &(vec![item.clone()], session.clone()));
+        self.close(&session);
+        let secrets = secrets.map_err(service)?;
         Ok(secrets.get(&item).map(|(_, _, value, _)| String::from_utf8_lossy(value).into_owned()))
     }
 
@@ -163,16 +173,18 @@ impl Secrets for DbusSecrets {
             ("org.freedesktop.Secret.Item.Label", Value::from(label)),
             ("org.freedesktop.Secret.Item.Attributes", Value::from(as_dict(attrs))),
         ]);
+        let session = self.session()?;
         let value: Secret = (
-            self.session()?,
+            session.clone(),
             Vec::new(),
             secret.as_bytes().to_vec(),
             "text/plain; charset=utf8".to_owned(),
         );
-        let (item, prompt): (OwnedObjectPath, OwnedObjectPath) = self
-            .proxy(collection.as_ref(), COLLECTION)?
-            .call("CreateItem", &(props, value, true))
-            .map_err(service)?;
+        let created: Result<(OwnedObjectPath, OwnedObjectPath), _> = self
+            .proxy(collection.as_ref(), COLLECTION)
+            .and_then(|p| p.call("CreateItem", &(props, value, true)).map_err(service));
+        self.close(&session);
+        let (item, prompt) = created?;
         if prompt.as_str() != "/" {
             return Err(KeyringError::Locked(
                 "the keyring is locked -- unlock it and try again".into(),
