@@ -9,7 +9,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::time::Duration;
 
-use super::process::last_line;
+use super::process::{ProcessView, last_line};
 use super::{CordialError, CordialProfiles};
 use crate::types::Profile;
 
@@ -89,9 +89,13 @@ impl CordialProfiles {
         meter: &mut Meter,
         clients: &BTreeMap<u32, Profile>,
     ) -> Result<Reading, CordialError> {
-        let uid = rustix::process::getuid().as_raw().to_string();
-        let ps = self.run_seen(&["ps", "-u", &uid, "-o", PS_FIELDS])?;
-        let ps = String::from_utf8_lossy(&ps.stdout).into_owned();
+        let ps = if clients.is_empty() {
+            String::new()
+        } else {
+            let uid = rustix::process::getuid().as_raw().to_string();
+            let out = self.run_seen(&["ps", "-u", &uid, "-o", PS_FIELDS])?;
+            String::from_utf8_lossy(&out.stdout).into_owned()
+        };
         let listed = parse_ps(&ps);
         let stats: Vec<String> = clients
             .keys()
@@ -100,18 +104,37 @@ impl CordialProfiles {
             .collect();
         let mut files = vec!["/proc/stat", "/proc/meminfo"];
         files.extend(stats.iter().map(String::as_str));
-        let mut argv = vec!["cat"];
-        argv.extend(files);
-        // A process that ended since `ps` makes cat fail on its file and
-        // print the rest: what it printed is the reading.
-        let cat = self.run_seen(&argv)?;
-        if cat.stdout.is_empty() {
-            return Err(CordialError::Process(format!(
-                "could not read the clients' CPU use: {}",
-                last_line(&cat.stderr)
-            )));
-        }
-        Ok(meter.update(clients, &ps, &String::from_utf8_lossy(&cat.stdout)))
+        let cat_text = if self.view == ProcessView::Own {
+            let mut buf = String::new();
+            for path in &files {
+                if let Ok(s) = std::fs::read_to_string(path) {
+                    buf.push_str(&s);
+                    if !buf.ends_with('\n') {
+                        buf.push('\n');
+                    }
+                }
+            }
+            if buf.is_empty() {
+                return Err(CordialError::Process(
+                    "could not read the clients' CPU use: /proc unavailable".into(),
+                ));
+            }
+            buf
+        } else {
+            let mut argv = vec!["cat"];
+            argv.extend(files);
+            // A process that ended since `ps` makes cat fail on its file and
+            // print the rest: what it printed is the reading.
+            let cat = self.run_seen(&argv)?;
+            if cat.stdout.is_empty() {
+                return Err(CordialError::Process(format!(
+                    "could not read the clients' CPU use: {}",
+                    last_line(&cat.stderr)
+                )));
+            }
+            String::from_utf8_lossy(&cat.stdout).into_owned()
+        };
+        Ok(meter.update(clients, &ps, &cat_text))
     }
 }
 

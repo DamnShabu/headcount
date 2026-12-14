@@ -78,7 +78,7 @@ pub struct CordialProfiles {
     paths: Paths,
     runner: Arc<dyn Runner>,
     /// Where pgrep and kill see the clients.
-    view: ProcessView,
+    pub(super) view: ProcessView,
     sleep: Arc<dyn Fn(Duration) + Send + Sync>,
     /// The program a macro-ready client runs behind, so it can be recorded,
     /// and its cage behind, so its window can be hidden.

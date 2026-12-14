@@ -145,10 +145,17 @@ impl Window {
         // window opens rather than at the timer's first tick.
         w.poll_running();
         let handle = w.weak();
+        let mut idle_ticks = 0u32;
         glib::timeout_add_seconds_local(2, move || match handle.upgrade() {
             Some(w) => {
-                w.poll_running();
-                crate::crash::show_clients(&w);
+                let s = w.state();
+                let active = !s.running.is_empty() || !s.launching.is_empty();
+                drop(s);
+                idle_ticks = if active || idle_ticks >= 4 { 0 } else { idle_ticks + 1 };
+                if idle_ticks == 0 {
+                    w.poll_running();
+                    crate::crash::show_clients(&w);
+                }
                 glib::ControlFlow::Continue
             }
             None => glib::ControlFlow::Break,
@@ -447,22 +454,31 @@ impl Window {
                     _ => {}
                 }
                 let Ok((running, windows, reading)) = found else { return };
-                let mut s = w.state_mut();
-                s.running = running;
-                s.windows = windows;
-                s.usage = reading
+                let new_usage: HashMap<UserId, _> = reading
                     .as_ref()
                     .map(|r| {
-                        s.running
+                        running
                             .iter()
                             .filter_map(|id| Some((*id, *r.clients.get(&Profile::of(*id))?)))
                             .collect()
                     })
                     .unwrap_or_default();
-                s.machine = reading.and_then(|r| r.machine);
+                let new_machine = reading.and_then(|r| r.machine);
+                let mut s = w.state_mut();
+                let clients_changed =
+                    s.running != running || s.windows != windows || s.usage != new_usage;
+                if !clients_changed && s.machine == new_machine {
+                    return;
+                }
+                s.machine = new_machine;
+                if !clients_changed {
+                    return w.0.ui.sidebar.draw(&s);
+                }
                 // A client that is gone keeps no level it launched at.
-                let live = s.running.clone();
-                s.launched_as.retain(|id, _| live.contains(id));
+                s.launched_as.retain(|id, _| running.contains(id));
+                s.running = running;
+                s.windows = windows;
+                s.usage = new_usage;
                 drop(s);
                 w.refresh_states();
             },
