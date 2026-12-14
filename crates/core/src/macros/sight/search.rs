@@ -206,17 +206,19 @@ fn halve(image: &Image) -> Image {
     let (w, h) = ((image.width / 2) as usize, (image.height / 2) as usize);
     let row = image.width as usize * 3;
     let mut rgb = vec![0u8; w * h * 3];
+    // The two rows summed first, a straight pass the compiler does many
+    // bytes at a time; then each pair of pixels across. Indexing all four
+    // per channel, as this once did, was over half of a whole-frame find.
+    let mut sums = vec![0u16; w * 6];
     for (y, out) in rgb.chunks_exact_mut(w * 3).enumerate() {
-        let top = &image.rgb[2 * y * row..2 * y * row + row];
-        let bottom = &image.rgb[(2 * y + 1) * row..(2 * y + 2) * row];
-        for (x, o) in out.as_chunks_mut::<3>().0.iter_mut().enumerate() {
-            let i = x * 6;
+        let top = &image.rgb[2 * y * row..2 * y * row + w * 6];
+        let bottom = &image.rgb[(2 * y + 1) * row..(2 * y + 1) * row + w * 6];
+        for ((s, &t), &b) in sums.iter_mut().zip(top).zip(bottom) {
+            *s = u16::from(t) + u16::from(b);
+        }
+        for (o, pair) in out.as_chunks_mut::<3>().0.iter_mut().zip(sums.as_chunks::<6>().0) {
             for c in 0..3 {
-                let sum = u16::from(top[i + c])
-                    + u16::from(top[i + 3 + c])
-                    + u16::from(bottom[i + c])
-                    + u16::from(bottom[i + 3 + c]);
-                o[c] = (sum / 4) as u8;
+                o[c] = ((pair[c] + pair[3 + c]) / 4) as u8;
             }
         }
     }
