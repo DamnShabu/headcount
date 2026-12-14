@@ -16,7 +16,7 @@ use std::time::Instant;
 use super::{Held, Input, play_step};
 use crate::macros::grammar::when::Place;
 use crate::macros::grammar::{Handler, Sight, Step, describe, when};
-use crate::macros::sight::{Area, Eyes, Image, SLACK, color_matches, find, near};
+use crate::macros::sight::{Area, Eyes, Halvings, Image, SLACK, color_matches, find_halved, near};
 use crate::stop::StopFlag;
 
 /// How often the frame is looked at: twenty times a second. The copy waits
@@ -108,6 +108,8 @@ impl Looks {
     /// Whether each `when` sees what it waits for, in a copy of the area.
     fn seen(&mut self, frame: &Image) -> Vec<bool> {
         let shows_area = self.area;
+        // Halved once for every image `when` this look, not once each.
+        let mut halvings = Halvings::new(frame);
         self.looks
             .iter_mut()
             .map(|look| {
@@ -115,9 +117,14 @@ impl Looks {
                     Seeing::Image { template, place, least, last } => {
                         let found = match *place {
                             Where::Near(x, y) => near(frame, shows_area, template, (x, y), *least),
-                            Where::Within(area) => {
-                                find(frame, shows_area, template, area, *least, *last)
-                            }
+                            Where::Within(area) => find_halved(
+                                &mut halvings,
+                                shows_area,
+                                template,
+                                area,
+                                *least,
+                                *last,
+                            ),
                         };
                         *last = found.or(*last);
                         found.is_some()

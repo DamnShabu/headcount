@@ -37,6 +37,36 @@ const CANDIDATES: usize = 8;
 /// sit on the grid it is shrunk to.
 const SHRUNK_ALLOWANCE: f64 = 0.08;
 
+/// A frame and its halvings, made as a search first needs them and kept for
+/// the next: one look checks every image `when` against the same frame, and
+/// halving it was the larger part of each search.
+pub struct Halvings<'a> {
+    frame: &'a Image,
+    halved: Vec<Image>,
+}
+
+impl<'a> Halvings<'a> {
+    pub fn new(frame: &'a Image) -> Self {
+        Halvings { frame, halved: Vec::new() }
+    }
+
+    /// Halvings made up to `levels` deep.
+    fn make(&mut self, levels: usize) {
+        while self.halved.len() < levels {
+            let next = halve(self.halved.last().unwrap_or(self.frame));
+            self.halved.push(next);
+        }
+    }
+
+    /// The frame halved `l` times; [`Self::make`] has gone at least that deep.
+    fn at(&self, l: usize) -> &Image {
+        match l.checked_sub(1) {
+            Some(i) => &self.halved[i],
+            None => self.frame,
+        }
+    }
+}
+
 /// Where in `within` the frame shows `template` at least `least` (0 to 1)
 /// alike -- display coordinates of its top-left corner -- trying `last`
 /// first. `frame` shows `shows`.
@@ -48,6 +78,19 @@ pub fn find(
     least: f64,
     last: Option<(i32, i32)>,
 ) -> Option<(i32, i32)> {
+    find_halved(&mut Halvings::new(frame), shows, template, within, least, last)
+}
+
+/// [`find`], halving the frame only as far as no search on it has before.
+pub fn find_halved(
+    halvings: &mut Halvings<'_>,
+    shows: Area,
+    template: &Image,
+    within: Area,
+    least: f64,
+    last: Option<(i32, i32)>,
+) -> Option<(i32, i32)> {
+    let frame = halvings.frame;
     if let Some(at) = last.and_then(|at| near(frame, shows, template, at, least)) {
         return Some(at);
     }
@@ -64,14 +107,15 @@ pub fn find(
     // Halved again and again: the smallest is searched everywhere, and each
     // size up only around the places most like it on the one before.
     let levels = shrink_by(template).trailing_zeros();
-    let (mut frames, mut templates) = (Vec::new(), Vec::new());
+    halvings.make(levels as usize);
+    let halvings = &*halvings;
+    let mut templates = Vec::new();
     for l in 0..levels as usize {
-        frames.push(halve(if l == 0 { frame } else { &frames[l - 1] }));
         templates.push(halve(if l == 0 { template } else { &templates[l - 1] }));
     }
     // Level l: the frame and image halved l times.
     let level = |l: u32| match l.checked_sub(1) {
-        Some(i) => (&frames[i as usize], &templates[i as usize]),
+        Some(i) => (halvings.at(l as usize), &templates[i as usize]),
         None => (frame, template),
     };
     let loose = (least - SHRUNK_ALLOWANCE).max(0.0);

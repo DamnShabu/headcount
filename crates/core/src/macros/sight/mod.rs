@@ -9,7 +9,7 @@
 pub mod screencopy;
 mod search;
 
-pub use search::{SLACK, find, near};
+pub use search::{Halvings, SLACK, find, find_halved, near};
 
 use std::io;
 use std::path::{Path, PathBuf};

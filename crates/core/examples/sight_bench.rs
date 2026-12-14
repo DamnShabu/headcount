@@ -8,7 +8,7 @@
 
 use std::time::Instant;
 
-use rbxmgr_core::macros::sight::{Area, Image, find};
+use rbxmgr_core::macros::sight::{Area, Halvings, Image, find, find_halved};
 
 fn frame(w: u32, h: u32) -> Image {
     let mut s = 0x2545_f491_4f6c_dd1du64;
@@ -72,7 +72,15 @@ fn main() {
     let still = median_us(|| {
         std::hint::black_box(find(&f, shows, &present, shows, 0.9, Some((901, 433))));
     });
+    // Three image `when`s, as one look checks them: one frame, three searches.
+    let three = [present.clone(), absent.clone(), cut(&f, 100, 600, 48, 48)];
+    let looks3 = median_us(|| {
+        let mut h = Halvings::new(&f);
+        for t in &three {
+            std::hint::black_box(find_halved(&mut h, shows, t, shows, 0.9, None));
+        }
+    });
     println!(
-        "found(no last) {found:.0} us | absent {missing:.0} us | found(at last) {still:.1} us"
+        "found(no last) {found:.0} us | absent {missing:.0} us | found(at last) {still:.1} us | 3 whens {looks3:.0} us"
     );
 }
