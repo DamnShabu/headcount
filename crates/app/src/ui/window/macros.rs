@@ -111,11 +111,14 @@ impl Window {
         let together = Instant::now() + TOGETHER;
         let seed = Seed::fresh();
         let m = self.state().macros.text(name).and_then(|t| macros::grammar::parse(t).ok());
+        // Decoded once for all of them, not once per account.
+        let decoded =
+            m.as_ref().map(|m| images::for_macro(&self.services().paths.macro_images(), m));
         for (nth, id) in chosen.into_iter().enumerate() {
             // A macro cannot reach a normal window once you look away.
             self.state_mut().accounts.set_nested(id, true);
             let start = m.as_ref().map_or(together, |m| m.start_of(together, nth));
-            self.start_macro(id, name, start, seed);
+            self.start_macro_with(id, name, start, seed, decoded.clone());
         }
         self.save_accounts();
     }
@@ -222,6 +225,21 @@ impl Window {
     /// Its first step is due at `start`, and its random moments are drawn
     /// from `seed`.
     pub fn start_macro(&self, id: UserId, name: &str, start: Instant, seed: Seed) {
+        self.start_macro_with(id, name, start, seed, None);
+    }
+
+    /// [`Self::start_macro`], with its images already decoded when a batch
+    /// starts one macro on many accounts.
+    fn start_macro_with(
+        &self,
+        id: UserId,
+        name: &str,
+        start: Instant,
+        seed: Seed,
+        decoded: Option<
+            std::collections::HashMap<String, Result<rbxmgr_core::macros::sight::Image, String>>,
+        >,
+    ) {
         let (label, text) = {
             let s = self.state();
             let Some(label) = s.accounts.get(id).map(|a| a.name.clone()) else { return };
@@ -260,7 +278,8 @@ impl Window {
         let profile = Profile::of(id);
         let display = nested::display_file(self.services().paths.runtime_dir(), &profile);
         // The images its `when`s look for, read here where GDK reads them.
-        let images = images::for_macro(&self.services().paths.macro_images(), &m);
+        let images =
+            decoded.unwrap_or_else(|| images::for_macro(&self.services().paths.macro_images(), &m));
         let (profiles, log, name) =
             (self.services().profiles.clone(), self.logger(), name.to_owned());
         let mine = stop.clone();

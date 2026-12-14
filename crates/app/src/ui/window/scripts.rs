@@ -67,17 +67,30 @@ impl Window {
             self.refresh_macros();
             return self.toast(&format!("{run_name} is no longer in the folder"));
         }
+        // Every picked image, decoded once for all of them: a script may
+        // look for any, and decoding per account repeated it N times on the
+        // main thread.
+        let images = images::all(&self.services().paths.macro_images());
         for id in chosen {
             // A script cannot reach a normal window once you look away.
             self.state_mut().accounts.set_nested(id, true);
-            self.start_script(id, name, path.clone());
+            self.start_script(id, name, path.clone(), images.clone());
         }
         self.save_accounts();
     }
 
     /// Run the script at `path` for the account's macro-ready client, as a
     /// process of its own, answered on a thread.
-    fn start_script(&self, id: UserId, name: &str, path: PathBuf) {
+    fn start_script(
+        &self,
+        id: UserId,
+        name: &str,
+        path: PathBuf,
+        images: std::collections::HashMap<
+            String,
+            Result<rbxmgr_core::macros::sight::Image, String>,
+        >,
+    ) {
         let label = {
             let s = self.state();
             let Some(label) = s.accounts.get(id).map(|a| a.name.to_string()) else { return };
@@ -102,9 +115,6 @@ impl Window {
         self.log(&format!("{label}: running {run_name}"));
         let paths = &self.services().paths;
         let display = nested::display_file(paths.runtime_dir(), &Profile::of(id));
-        // Every picked image, read here where GDK reads them: a script may
-        // look for any.
-        let images = images::all(&paths.macro_images());
         let python = Python::new(paths.script_helper());
         let (profiles, log) = (self.services().profiles.clone(), self.logger());
         let mine = stop.clone();
