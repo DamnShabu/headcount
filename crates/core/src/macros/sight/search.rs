@@ -234,26 +234,53 @@ fn best_places(
     (x0, y0, x1, y1): (i64, i64, i64, i64),
     least: f64,
 ) -> Vec<(i64, i64)> {
+    let x0 = x0.max(0);
+    let y0 = y0.max(0);
     let x1 = x1.min(i64::from(frame.width) - i64::from(template.width));
     let y1 = y1.min(i64::from(frame.height) - i64::from(template.height));
+    let (fw, tw) = (frame.width as usize * 3, template.width as usize * 3);
+    let th = template.height as usize;
+    if x1 < x0
+        || y1 < y0
+        || th == 0
+        || tw == 0
+        || fw < tw
+        || th * tw > template.rgb.len()
+        || (y1 as usize + th - 1) * fw + x1 as usize * 3 + tw > frame.rgb.len()
+    {
+        return Vec::new();
+    }
     let budget = budget(template, least);
     let reach = i64::from(template.width.min(template.height) / 2).max(1);
     let close =
         |b: &(u64, i64, i64), x: i64, y: i64| (b.1 - x).abs() <= reach && (b.2 - y).abs() <= reach;
+    let f_rgb = frame.rgb.as_slice();
+    let t_rgb = &template.rgb[..th * tw];
     let mut best: Vec<(u64, i64, i64)> = Vec::with_capacity(CANDIDATES + 1);
+    let mut limit = budget;
     for y in y0..=y1 {
+        let row_base = y as usize * fw;
         for x in x0..=x1 {
-            // Once there are enough, only a place better than the worst of
-            // them is worth counting to the end.
-            let limit = if best.len() < CANDIDATES { budget } else { best[CANDIDATES - 1].0 };
-            if let Some(d) = difference(frame, template, x as usize, y as usize, limit) {
-                if best.iter().any(|b| b.0 <= d && close(b, x, y)) {
+            let mut f_off = row_base + x as usize * 3;
+            let mut diff = 0u64;
+            let mut exceeded = false;
+            for t_row in t_rgb.chunks_exact(tw) {
+                diff += u64::from(row_diff(&f_rgb[f_off..f_off + tw], t_row));
+                if diff > limit {
+                    exceeded = true;
+                    break;
+                }
+                f_off += fw;
+            }
+            if !exceeded {
+                if best.iter().any(|b| b.0 <= diff && close(b, x, y)) {
                     continue;
                 }
                 best.retain(|b| !close(b, x, y));
-                let at = best.partition_point(|b| b.0 <= d);
-                best.insert(at, (d, x, y));
+                let at = best.partition_point(|b| b.0 <= diff);
+                best.insert(at, (diff, x, y));
                 best.truncate(CANDIDATES);
+                limit = if best.len() < CANDIDATES { budget } else { best[CANDIDATES - 1].0 };
             }
         }
     }

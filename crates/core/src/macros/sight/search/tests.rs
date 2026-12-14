@@ -148,3 +148,54 @@ fn timing_a_whole_window_search() {
         }
     }
 }
+
+fn reference_best_places(
+    frame: &Image,
+    template: &Image,
+    (x0, y0, x1, y1): (i64, i64, i64, i64),
+    least: f64,
+) -> Vec<(i64, i64)> {
+    let x1 = x1.min(i64::from(frame.width) - i64::from(template.width));
+    let y1 = y1.min(i64::from(frame.height) - i64::from(template.height));
+    let budget = budget(template, least);
+    let reach = i64::from(template.width.min(template.height) / 2).max(1);
+    let close =
+        |b: &(u64, i64, i64), x: i64, y: i64| (b.1 - x).abs() <= reach && (b.2 - y).abs() <= reach;
+    let mut best: Vec<(u64, i64, i64)> = Vec::with_capacity(CANDIDATES + 1);
+    for y in y0..=y1 {
+        for x in x0..=x1 {
+            let limit = if best.len() < CANDIDATES { budget } else { best[CANDIDATES - 1].0 };
+            if let Some(d) = difference(frame, template, x as usize, y as usize, limit) {
+                if best.iter().any(|b| b.0 <= d && close(b, x, y)) {
+                    continue;
+                }
+                best.retain(|b| !close(b, x, y));
+                let at = best.partition_point(|b| b.0 <= d);
+                best.insert(at, (d, x, y));
+                best.truncate(CANDIDATES);
+            }
+        }
+    }
+    best.into_iter().map(|(_, x, y)| (x, y)).collect()
+}
+
+#[test]
+fn best_places_matches_reference_places_and_tie_breaking() {
+    let frame = smooth(&noise(160, 90, 17));
+    for (tw, th) in [(6, 6), (5, 5), (16, 12), (1, 1)] {
+        let present = cut(&frame, 73, 41, tw, th);
+        let absent = cut(&smooth(&noise(60, 60, 29)), 10, 10, tw, th);
+        for tpl in [&present, &absent] {
+            for bounds in [(0, 0, 160, 90), (1, 1, 100, 60), (80, 40, 159, 89), (150, 80, 140, 70)]
+            {
+                for least in [0.5, 0.82, 0.95] {
+                    assert_eq!(
+                        best_places(&frame, tpl, bounds, least),
+                        reference_best_places(&frame, tpl, bounds, least),
+                        "mismatch for {tw}x{th} bounds={bounds:?} least={least}"
+                    );
+                }
+            }
+        }
+    }
+}
