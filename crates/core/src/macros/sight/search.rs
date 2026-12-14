@@ -170,7 +170,7 @@ pub fn near(
         return None;
     }
     let allowed = allowed(template, least);
-    offsets().into_iter().find_map(|(ox, oy)| {
+    offsets().iter().copied().find_map(|(ox, oy)| {
         let (left, top) = (i64::from(x + ox - shows.x), i64::from(y + oy - shows.y));
         let fits = left >= 0
             && top >= 0
@@ -271,11 +271,14 @@ fn halve(image: &Image) -> Image {
 
 /// Every offset within [`SLACK`], nearest first: the place looked at is
 /// tried before any other, and is where an image that has not moved is.
-fn offsets() -> Vec<(i32, i32)> {
-    let mut all: Vec<(i32, i32)> =
-        (-SLACK..=SLACK).flat_map(|y| (-SLACK..=SLACK).map(move |x| (x, y))).collect();
-    all.sort_by_key(|(x, y)| x * x + y * y);
-    all
+fn offsets() -> &'static [(i32, i32)] {
+    static OFFSETS: std::sync::LazyLock<Vec<(i32, i32)>> = std::sync::LazyLock::new(|| {
+        let mut all: Vec<(i32, i32)> =
+            (-SLACK..=SLACK).flat_map(|y| (-SLACK..=SLACK).map(move |x| (x, y))).collect();
+        all.sort_by_key(|(x, y)| x * x + y * y);
+        all
+    });
+    &OFFSETS
 }
 
 /// The summed difference of every channel of `template` against the frame
@@ -323,16 +326,24 @@ fn row_diff(a: &[u8], b: &[u8]) -> u32 {
 /// show within [`TOLERANCE`], each channel; None once past `limit`.
 fn mismatches(frame: &Image, template: &Image, left: usize, top: usize, limit: u32) -> Option<u32> {
     let (fw, tw) = (frame.width as usize * 3, template.width as usize * 3);
+    let th = template.height as usize;
+    let start = top * fw + left * 3;
+    let last = (top + th).checked_sub(1)? * fw + left * 3 + tw;
+    if th == 0 || tw == 0 || fw < tw || last > frame.rgb.len() || th * tw > template.rgb.len() {
+        return None;
+    }
     let mut unlike = 0u32;
-    for row in 0..template.height as usize {
-        let f = (top + row) * fw + left * 3;
-        let a = frame.rgb.get(f..f + tw)?;
-        let b = template.rgb.get(row * tw..(row + 1) * tw)?;
-        let far =
-            |(p, q): (&[u8; 3], &[u8; 3])| p.iter().zip(q).any(|(c, d)| c.abs_diff(*d) > TOLERANCE);
-        unlike +=
-            a.as_chunks::<3>().0.iter().zip(b.as_chunks::<3>().0).filter(|&pq| far(pq)).count()
-                as u32;
+    for (a_row, b_row) in
+        frame.rgb[start..last].chunks(fw).zip(template.rgb[..th * tw].chunks_exact(tw))
+    {
+        let a_px = a_row[..tw].as_chunks::<3>().0;
+        let b_px = b_row.as_chunks::<3>().0;
+        for (p, q) in a_px.iter().zip(b_px) {
+            let far = (p[0].abs_diff(q[0]) > TOLERANCE)
+                | (p[1].abs_diff(q[1]) > TOLERANCE)
+                | (p[2].abs_diff(q[2]) > TOLERANCE);
+            unlike += u32::from(far);
+        }
         if unlike > limit {
             return None;
         }
