@@ -64,6 +64,8 @@ pub struct Inner {
     group_confirms: RefCell<HashMap<String, glib::WeakRef<gtk::Revealer>>>,
     /// The open join link popup.
     link_popup: RefCell<Option<glib::WeakRef<adw::Window>>>,
+    /// A save put off while something is being typed; see `save_accounts_soon`.
+    save_soon: RefCell<Option<glib::SourceId>>,
     /// Whether the window has been shown: one opened for a join link alone
     /// stays hidden, and goes once the link needs nothing more of it.
     seen: Cell<bool>,
@@ -71,6 +73,8 @@ pub struct Inner {
     /// Whether the sidebar is wanted: a narrow window hides it by itself,
     /// which is no choice of the user's and is not remembered.
     sidebar_on: Cell<bool>,
+    /// The table area is too narrow for the sidebar, whatever `sidebar_on` says.
+    sidebar_narrow: Cell<bool>,
     /// Why the last look at the running clients failed, while it fails.
     poll_failing: RefCell<Option<String>>,
     /// The last reading of what the clients take, for the CPU each spent
@@ -112,9 +116,11 @@ impl Window {
                 confirms: RefCell::default(),
                 group_confirms: RefCell::default(),
                 link_popup: RefCell::default(),
+                save_soon: RefCell::default(),
                 seen: Cell::new(false),
                 polling: Cell::new(false),
                 sidebar_on: Cell::new(saved.sidebar),
+                sidebar_narrow: Cell::new(false),
                 poll_failing: RefCell::default(),
                 meter: Arc::default(),
             }
@@ -247,7 +253,12 @@ impl Window {
     pub fn toggle_sidebar(&self) {
         let on = !self.0.sidebar_on.get();
         self.0.sidebar_on.set(on);
-        self.0.ui.sidebar.root.set_visible(on);
+        self.0.ui.sidebar.root.set_visible(on && !self.0.sidebar_narrow.get());
+    }
+
+    pub fn set_sidebar_narrow(&self, narrow: bool) {
+        self.0.sidebar_narrow.set(narrow);
+        self.0.ui.sidebar.root.set_visible(self.0.sidebar_on.get() && !narrow);
     }
 
     pub fn toggle_drawer(&self) {
@@ -508,6 +519,16 @@ impl Window {
         }
         if self.seen() {
             self.remember_size();
+        }
+        // A save still waiting on typing to stop happens now, not never.
+        if self.0.save_soon.borrow().is_some() {
+            self.save_accounts();
+        }
+        // Its Join needs this window: left open it would keep the app up and
+        // do nothing when pressed.
+        let popup = self.0.link_popup.borrow().as_ref().and_then(glib::WeakRef::upgrade);
+        if let Some(popup) = popup {
+            popup.close();
         }
         CURRENT.with_borrow_mut(|c| c.take());
     }

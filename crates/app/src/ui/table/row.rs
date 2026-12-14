@@ -318,14 +318,22 @@ pub fn confirm_row(title: &str, body: &str, verb: &str, run: impl Fn() + 'static
     let confirm = gtk::Box::new(Orientation::Horizontal, 12).css("cx-confirm");
     confirm.append(&text);
     let revealer = gtk::Revealer::new();
+    // Weak: the revealer owns these buttons; a strong clone kept every
+    // row's confirm alive after each refresh cleared the table.
     let cancel = ds::Button::new("Cancel", Variant::Secondary, true).on({
-        let r = revealer.clone();
-        move || r.set_reveal_child(false)
+        let r = revealer.downgrade();
+        move || {
+            if let Some(r) = r.upgrade() {
+                r.set_reveal_child(false);
+            }
+        }
     });
     let go = ds::Button::with_icons(verb, Variant::Danger, true, Some("trash"), None).on({
-        let r = revealer.clone();
+        let r = revealer.downgrade();
         move || {
-            r.set_reveal_child(false);
+            if let Some(r) = r.upgrade() {
+                r.set_reveal_child(false);
+            }
             run();
         }
     });

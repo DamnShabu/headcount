@@ -28,6 +28,8 @@ pub struct Chrome {
     pub top: TopBar,
     pub target_pop: Rc<TargetPopover>,
     pub busy_bar: gtk::ProgressBar,
+    /// Whether a pulse timer is running; see [`Chrome::pulse`].
+    pulsing: Rc<Cell<bool>>,
     pub banner: adw::Banner,
     pub sidebar: Sidebar,
     pub toolbar: Toolbar,
@@ -184,6 +186,7 @@ impl Chrome {
             top,
             target_pop,
             busy_bar,
+            pulsing: Rc::default(),
             banner,
             sidebar,
             toolbar,
@@ -260,9 +263,9 @@ impl Chrome {
                 bp.add_setter(&self.toolbar.sep, "visible", Some(&false.to_value()));
                 bp.add_setter(&self.toolbar.compact, "visible", Some(&true.to_value()));
             }
-            if level >= 2 {
-                bp.add_setter(&self.sidebar.root, "visible", Some(&false.to_value()));
-            }
+            // Not a setter on the sidebar's visibility: a breakpoint restores
+            // what it saw when it applied, undoing an F9 pressed while
+            // narrow. The window combines narrowness with the user's choice.
             if level >= 3 {
                 bp.add_setter(&self.toolbar.stop_all.button, "visible", Some(&false.to_value()));
             }
@@ -273,6 +276,7 @@ impl Chrome {
             bp.connect_apply(move |_| {
                 if let Some(w) = weak.upgrade() {
                     w.columns().set_level(columns);
+                    w.set_sidebar_narrow(level >= 2);
                 }
             });
             let weak = w.clone();
@@ -280,6 +284,7 @@ impl Chrome {
                 if let Some(w) = weak.upgrade() {
                     // A narrower step applies after this, and sets its own.
                     w.columns().set_level(0);
+                    w.set_sidebar_narrow(false);
                 }
             });
             bin.add_breakpoint(bp);
@@ -288,14 +293,23 @@ impl Chrome {
 
     /// Pulse the busy bar while it shows.
     pub fn pulse(&self) {
+        // One timer at a time: a task ending and the next starting within a
+        // tick left the old one running beside the new, pulsing twice as fast.
+        if self.pulsing.replace(true) {
+            return;
+        }
         let bar = self.busy_bar.downgrade();
+        let pulsing = self.pulsing.clone();
         glib::timeout_add_local(std::time::Duration::from_millis(80), move || {
             match bar.upgrade() {
                 Some(b) if b.is_visible() => {
                     b.pulse();
                     glib::ControlFlow::Continue
                 }
-                _ => glib::ControlFlow::Break,
+                _ => {
+                    pulsing.set(false);
+                    glib::ControlFlow::Break
+                }
             }
         });
     }

@@ -9,7 +9,7 @@ use rbxmgr_core::accounts::{Account, Group};
 use rbxmgr_core::types::{Label, PlaceId, Profile, User, UserId};
 
 use super::Window;
-use crate::state::{Need, View};
+use crate::state::{Inspected, Need, View};
 use crate::ui::accounts::group_settings::GroupSettings;
 use crate::ui::confirm;
 use crate::ui::ds;
@@ -28,6 +28,7 @@ impl Window {
         self.0.rows.borrow_mut().clear();
         let ui = &self.0.ui;
         clear(&ui.table);
+        self.columns().prune();
         ui.sidebar.draw_groups(self);
         let (empty, needs, main, sections, move_to) = {
             let s = self.state();
@@ -179,10 +180,31 @@ impl Window {
 
     /// Save accounts.json and groups.json; a failure is shown, not lost.
     pub fn save_accounts(&self) {
+        if let Some(pending) = self.0.save_soon.take() {
+            pending.remove();
+        }
         if let Err(e) = self.state().accounts.save() {
             self.toast(&sentence(&e.to_string()));
             self.log(&e.to_string());
         }
+    }
+
+    /// Save once typing pauses: a save is four fsyncs on the main thread, and
+    /// one per keystroke or spin-button tick stalls the window under load.
+    pub fn save_accounts_soon(&self) {
+        if let Some(pending) = self.0.save_soon.take() {
+            pending.remove();
+        }
+        let weak = self.weak();
+        let id =
+            gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(400), move || {
+                if let Some(w) = weak.upgrade() {
+                    // Fired: forget the id rather than remove a finished source.
+                    w.0.save_soon.take();
+                    w.save_accounts();
+                }
+            });
+        self.0.save_soon.replace(Some(id));
     }
 
     /// Layout or selection changed: save, redraw the accounts.
@@ -235,10 +257,7 @@ impl Window {
 
     /// Select every account the view shows, or none of them.
     pub fn select_every(&self, on: bool) {
-        let ids: Vec<UserId> = {
-            let s = self.state();
-            s.accounts.accounts().iter().filter(|a| s.in_view(a)).map(|a| a.user_id).collect()
-        };
+        let ids = self.state().shown();
         self.select_accounts(&ids, on);
     }
 
@@ -312,13 +331,25 @@ impl Window {
     }
 
     pub fn delete_group(&self, gid: &str) {
-        let gone = self.state_mut().accounts.delete_group(gid);
+        let (gone, open) = {
+            let mut s = self.state_mut();
+            let gone = s.accounts.delete_group(gid);
+            // A view or panel of the group would outlive it: an empty table
+            // titled "All accounts", a panel that saves a group that is gone.
+            if s.view == View::Group(gid.to_owned()) {
+                s.view = View::All;
+            }
+            (gone, s.inspected == Some(Inspected::Group(gid.to_owned())))
+        };
+        // Already gone (deleted from elsewhere): nothing to save or log.
+        let Some(gone) = gone else { return };
+        if open {
+            self.close_panel();
+        }
         self.changed();
         self.show_games();
-        let name = gone
-            .map(|g| g.name)
-            .filter(|n| !n.is_empty())
-            .unwrap_or_else(|| "Untitled group".into());
+        let name =
+            Some(gone.name).filter(|n| !n.is_empty()).unwrap_or_else(|| "Untitled group".into());
         self.log(&format!("Deleted group {name}"));
     }
 
@@ -339,7 +370,7 @@ impl Window {
 
     pub fn rename_group(&self, gid: &str, name: &str) {
         self.state_mut().accounts.rename_group(gid, name);
-        self.save_accounts();
+        self.save_accounts_soon();
     }
 
     pub fn set_group_game(&self, gid: &str, game: Option<(PlaceId, String)>) {
@@ -352,7 +383,7 @@ impl Window {
     // -- one account --------------------------------------------------------
     pub fn set_note(&self, id: UserId, note: &str) {
         self.state_mut().accounts.set_note(id, note);
-        self.save_accounts();
+        self.save_accounts_soon();
     }
 
     pub fn set_nested(&self, id: UserId, on: bool) {
@@ -362,12 +393,12 @@ impl Window {
 
     pub fn set_unfocused_fps(&self, id: UserId, fps: u32) {
         self.state_mut().accounts.set_unfocused_fps(id, fps);
-        self.save_accounts();
+        self.save_accounts_soon();
     }
 
     pub fn set_minimized_fps(&self, id: UserId, fps: u32) {
         self.state_mut().accounts.set_minimized_fps(id, fps);
-        self.save_accounts();
+        self.save_accounts_soon();
     }
 
     /// Its rows and the details redraw it: nothing is rebuilt.
@@ -556,6 +587,10 @@ impl Window {
             let mut s = self.state_mut();
             s.accounts.remove(id);
             s.failures.remove(&id);
+        }
+        // Its settings panel holds a copy of the account that is gone.
+        if self.state().inspected == Some(Inspected::Account(id)) {
+            self.close_panel();
         }
         self.save_accounts();
         self.refresh();

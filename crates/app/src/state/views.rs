@@ -76,6 +76,16 @@ impl AppState {
             .collect()
     }
 
+    /// The accounts the table shows: the search's results while there is a
+    /// search, else the view's. What "every account shown" selects.
+    pub fn shown(&self) -> Vec<UserId> {
+        if self.filter.is_empty() {
+            self.accounts.accounts().iter().filter(|a| self.in_view(a)).map(|a| a.user_id).collect()
+        } else {
+            self.matching()
+        }
+    }
+
     /// Whether the table's view shows `a`. The main account is no group's.
     pub fn in_view(&self, a: &Account) -> bool {
         let id = a.user_id;

@@ -141,6 +141,12 @@ impl Columns {
         });
     }
 
+    /// Forget the cells of rows that are gone. Only a narrowness change
+    /// pruned them, so every refresh at one width added a table's worth.
+    pub fn prune(&self) {
+        self.cells.borrow_mut().retain(|(w, _)| w.upgrade().is_some());
+    }
+
     pub fn level(&self) -> u8 {
         self.level.get()
     }

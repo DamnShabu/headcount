@@ -1,6 +1,9 @@
 //! What needs the user, at the top of the table: each account whose session
 //! expired or whose launch failed, why, and its fix in place.
 
+use std::cell::Cell;
+use std::rc::Rc;
+
 use adw::prelude::*;
 use gtk::{Align, Orientation};
 use rbxmgr_core::accounts::Account;
@@ -37,11 +40,13 @@ fn attention_row(w: &Window, acct: &Account, need: &Need) -> gtk::Box {
     let cols = w.columns();
     let hz = monitor_hz();
     let row = table_row("mn-row attn");
+    // Quiet while a redraw syncs it, as an account row's box is.
+    let quiet = Rc::new(Cell::new(false));
     let check = ds::check(acct.selected, &format!("Select {}", acct.name));
     check.connect_toggled({
-        let weak = w.weak();
+        let (weak, quiet) = (w.weak(), quiet.clone());
         move |c| {
-            if let Some(w) = weak.upgrade() {
+            if let (false, Some(w)) = (quiet.get(), weak.upgrade()) {
                 w.select_accounts(&[id], c.is_active());
             }
         }
@@ -106,6 +111,16 @@ fn attention_row(w: &Window, acct: &Account, need: &Need) -> gtk::Box {
     let shown = row.clone();
     w.watch_accounts(Box::new(move |s| {
         perf.draw(s, id, hz);
+        // Select all redraws without rebuilding rows: the box and the
+        // highlight follow the state here, or this row never shows it.
+        if let Some(a) = s.accounts.get(id) {
+            if a.selected != check.is_active() {
+                quiet.set(true);
+                check.set_active(a.selected);
+                quiet.set(false);
+            }
+            toggle_class(&shown, "sel", a.selected);
+        }
         toggle_class(&shown, "current", s.inspected == Some(Inspected::Account(id)));
     }));
     row

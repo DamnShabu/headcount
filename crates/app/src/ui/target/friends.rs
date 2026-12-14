@@ -41,6 +41,9 @@ pub struct FriendsPage {
     counts: gtk::Label,
     query: RefCell<String>,
     list: gtk::Box,
+    /// Set while `shown` refills the picker, whose own notify would load
+    /// a stale account (and then the chosen one twice).
+    quiet: Cell<bool>,
 }
 
 impl FriendsPage {
@@ -86,10 +89,13 @@ impl FriendsPage {
             counts,
             query: RefCell::default(),
             list,
+            quiet: Cell::new(false),
         });
         let weak = Rc::downgrade(&me);
         me.picker.connect_selected_notify(move |p| {
-            if let Some(me) = weak.upgrade() {
+            if let Some(me) = weak.upgrade()
+                && !me.quiet.get()
+            {
                 let id = me.accounts.borrow().get(p.selected() as usize).map(|(id, _)| *id);
                 if let Some(id) = id {
                     me.load(id);
@@ -117,16 +123,19 @@ impl FriendsPage {
             let first = a.leader().or_else(|| a.accounts().first()).map(|a| a.user_id);
             (all, first)
         };
-        let names: Vec<&str> = accounts.iter().map(|(_, l)| l.as_str()).collect();
-        self.picker.set_model(Some(&gtk::StringList::new(&names)));
+        let names: Vec<String> = accounts.iter().map(|(_, l)| l.as_str().to_owned()).collect();
         let of = self.of.get().filter(|o| accounts.iter().any(|(id, _)| id == o)).or(first);
         let at = of.and_then(|o| accounts.iter().position(|(id, _)| *id == o));
         self.accounts.replace(accounts);
+        let names: Vec<&str> = names.iter().map(String::as_str).collect();
+        self.quiet.set(true);
+        self.picker.set_model(Some(&gtk::StringList::new(&names)));
+        if let Some(at) = at {
+            self.picker.set_selected(at as u32);
+        }
+        self.quiet.set(false);
         match (of, at) {
-            (Some(of), Some(at)) => {
-                self.picker.set_selected(at as u32);
-                self.load(of);
-            }
+            (Some(of), Some(_)) => self.load(of),
             _ => {
                 clear(&self.list);
                 self.list.append(&empty("No accounts yet", "Friends come from your accounts."));

@@ -260,9 +260,14 @@ fn macro_field(w: &Window, acct: &Account) -> gtk::Box {
     let (weak, picks) = (w.weak(), names.clone());
     let pick = ds::select(&options, at, move |i| {
         let name = i.checked_sub(1).and_then(|i| picks.get(i)).cloned();
-        if let Some(w) = weak.upgrade() {
-            w.pick_macro(id, name);
-        }
+        // Deferred: picking redraws the details, which replaces this
+        // dropdown while its own notify is still running (as in steps.rs).
+        let weak = weak.clone();
+        gtk::glib::idle_add_local_once(move || {
+            if let Some(w) = weak.upgrade() {
+                w.pick_macro(id, name);
+            }
+        });
     });
     pick.set_width_request(180);
     let run = ds::Button::with_icons("Run", Variant::Secondary, true, Some("play-circle"), None)

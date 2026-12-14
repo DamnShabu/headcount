@@ -51,7 +51,10 @@ impl Inspector {
 impl Window {
     /// Show `panel` beside the table, closing the one there before.
     pub fn show_panel(&self, panel: &Panel) {
-        let old = self.0.ui.panel.borrow_mut().take();
+        // In the slot before the old one closes: its close can refresh the
+        // table, which opens Add account into an empty slot -- a panel this
+        // then replaced without closing, its timers and polling left running.
+        let old = self.0.ui.panel.replace(Some(panel.clone()));
         if let Some(old) = old
             && &old != panel
         {
@@ -76,7 +79,20 @@ impl Window {
         let split = &self.0.ui.split;
         split.set_min_sidebar_width(NARROW);
         split.set_max_sidebar_width(max);
+        // libadwaita divides the show animation's velocity by the sidebar's
+        // width, 0 until it is first allocated: 0/0 makes the progress NaN
+        // and the content is allocated about -2^31 px wide (Gtk-CRITICALs on
+        // the first panel, e.g. Add account on a first run). Not animating
+        // that one show jumps straight to its end.
+        let settings = split.sidebar().filter(|s| s.width() == 0).map(|_| split.settings());
+        let settings = settings.filter(|s| s.is_gtk_enable_animations());
+        if let Some(s) = &settings {
+            s.set_gtk_enable_animations(false);
+        }
         split.set_show_sidebar(true);
+        if let Some(s) = &settings {
+            s.set_gtk_enable_animations(true);
+        }
         if let Some(button) = panel.default_widget() {
             self.0.win.set_default_widget(Some(&button));
         }

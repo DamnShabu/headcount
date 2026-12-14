@@ -167,8 +167,13 @@ fn identity(w: &Window, acct: &Account) -> gtk::Box {
     label.connect_activate(apply.clone());
     let focus = gtk::EventControllerFocus::new();
     {
-        let label = label.clone();
-        focus.connect_leave(move |_| apply(&label));
+        // Weak: the entry owns this controller, so a strong clone is a cycle.
+        let label = label.downgrade();
+        focus.connect_leave(move |_| {
+            if let Some(label) = label.upgrade() {
+                apply(&label);
+            }
+        });
     }
     label.add_controller(focus);
     sec.append(&ds::sfield("Label", &label, Some("Renaming moves its keyring entry too.")));
@@ -240,7 +245,10 @@ fn launching(w: &Window, panel: &Panel, acct: &Account) -> gtk::Box {
             ds::Button::new("Make main account", ds::Variant::Secondary, true).on(move || {
                 let (Some(w), Some(p)) = (weak.upgrade(), p.upgrade()) else { return };
                 w.set_main(id);
-                if let Some(acct) = w.state().accounts.get(id).cloned() {
+                // Bound first: an `if let` would hold the state borrow across
+                // set_child, whose focus-leave can rename (and borrow) again.
+                let acct = w.state().accounts.get(id).cloned();
+                if let Some(acct) = acct {
                     p.set_child(Some(&content(&w, &p, &acct)));
                 }
             });

@@ -88,7 +88,7 @@ impl Window {
             let s = self.state();
             let a = &s.accounts;
             let in_view: Vec<bool> =
-                a.accounts().iter().filter(|x| s.in_view(x)).map(|x| x.selected).collect();
+                s.shown().into_iter().map(|id| a.get(id).is_some_and(|x| x.selected)).collect();
             let on = in_view.iter().filter(|on| **on).count();
             (s.view_title(), a.selected().len(), a.accounts().len(), in_view.len(), on)
         };

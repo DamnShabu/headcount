@@ -121,7 +121,17 @@ pub fn ib(icon_name: &str, tip: &str, small: bool) -> gtk::Button {
 
 /// Swap an icon button's icon.
 pub fn set_ib(b: &gtk::Button, icon_name: &str, tip: &str) {
-    b.set_child(Some(&icon(icon_name)));
+    // Called on every 2 s poll and macro step: retarget the image there
+    // rather than build a new one each time.
+    let want = icons::name(icon_name);
+    match b.child().and_then(|c| c.downcast::<gtk::Image>().ok()) {
+        Some(img) => {
+            if img.icon_name().as_deref() != Some(want.as_str()) {
+                img.set_icon_name(Some(&want));
+            }
+        }
+        None => b.set_child(Some(&icon(icon_name))),
+    }
     b.set_tooltip_text(Some(tip));
     name(b, tip);
 }
