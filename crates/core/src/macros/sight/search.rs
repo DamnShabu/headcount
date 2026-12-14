@@ -238,11 +238,18 @@ fn offsets() -> Vec<(i32, i32)> {
 /// at (`left`, `top`); None once it passes `limit`.
 fn difference(frame: &Image, template: &Image, left: usize, top: usize, limit: u64) -> Option<u64> {
     let (fw, tw) = (frame.width as usize * 3, template.width as usize * 3);
+    let th = template.height as usize;
+    // Bounds checked once for the whole place rather than twice a row: at
+    // the smallest size a row is a few bytes, and the checks cost more than
+    // the sum (the coarse pass is thousands of places).
+    let last = (top + th).checked_sub(1)? * fw + left * 3 + tw;
+    if th == 0 || last > frame.rgb.len() || th * tw > template.rgb.len() {
+        return None;
+    }
     let mut diff = 0u64;
-    for row in 0..template.height as usize {
+    for (row, b) in template.rgb[..th * tw].chunks_exact(tw).enumerate() {
         let f = (top + row) * fw + left * 3;
-        let a = frame.rgb.get(f..f + tw)?;
-        let b = template.rgb.get(row * tw..(row + 1) * tw)?;
+        let a = &frame.rgb[f..f + tw];
         // Summed a row at a time in 32 bits, which the compiler does many
         // bytes at once: a row never holds more than 2^32 / 255 channels.
         diff += u64::from(a.iter().zip(b).map(|(p, q)| u32::from(p.abs_diff(*q))).sum::<u32>());
