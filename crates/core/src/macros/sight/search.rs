@@ -286,22 +286,37 @@ fn difference(frame: &Image, template: &Image, left: usize, top: usize, limit: u
     // Bounds checked once for the whole place rather than twice a row: at
     // the smallest size a row is a few bytes, and the checks cost more than
     // the sum (the coarse pass is thousands of places).
+    let start = top * fw + left * 3;
     let last = (top + th).checked_sub(1)? * fw + left * 3 + tw;
-    if th == 0 || last > frame.rgb.len() || th * tw > template.rgb.len() {
+    if th == 0 || fw < tw || last > frame.rgb.len() || th * tw > template.rgb.len() {
         return None;
     }
     let mut diff = 0u64;
-    for (row, b) in template.rgb[..th * tw].chunks_exact(tw).enumerate() {
-        let f = (top + row) * fw + left * 3;
-        let a = &frame.rgb[f..f + tw];
-        // Summed a row at a time in 32 bits, which the compiler does many
-        // bytes at once: a row never holds more than 2^32 / 255 channels.
-        diff += u64::from(a.iter().zip(b).map(|(p, q)| u32::from(p.abs_diff(*q))).sum::<u32>());
+    for (a_row, b_row) in
+        frame.rgb[start..last].chunks(fw).zip(template.rgb[..th * tw].chunks_exact(tw))
+    {
+        diff += u64::from(row_diff(&a_row[..tw], b_row));
         if diff > limit {
             return None;
         }
     }
     Some(diff)
+}
+
+#[inline]
+fn row_diff(a: &[u8], b: &[u8]) -> u32 {
+    let (ac, at) = a.as_chunks::<16>();
+    let (bc, bt) = b.as_chunks::<16>();
+    let mut sum = 0u32;
+    for (x, y) in ac.iter().zip(bc) {
+        for i in 0..16 {
+            sum += u32::from(x[i].abs_diff(y[i]));
+        }
+    }
+    for (&x, &y) in at.iter().zip(bt) {
+        sum += u32::from(x.abs_diff(y));
+    }
+    sum
 }
 
 /// How many of `template`'s pixels the frame at (`left`, `top`) does not
