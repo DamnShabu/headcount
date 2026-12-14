@@ -8,7 +8,7 @@
 
 use std::time::Instant;
 
-use rbxmgr_core::macros::sight::{Area, Halvings, Image, find, find_halved};
+use rbxmgr_core::macros::sight::{Area, HalvingCache, Halvings, Image, find, find_halved};
 
 fn frame(w: u32, h: u32) -> Image {
     let mut s = 0x2545_f491_4f6c_dd1du64;
@@ -80,7 +80,15 @@ fn main() {
             std::hint::black_box(find_halved(&mut h, shows, t, shows, 0.9, None));
         }
     });
+    let mut cache = HalvingCache::default();
+    let looks3_cached = median_us(|| {
+        let mut h = Halvings::with_cache(&f, std::mem::take(&mut cache));
+        for t in &three {
+            std::hint::black_box(find_halved(&mut h, shows, t, shows, 0.9, None));
+        }
+        cache = h.into_cache();
+    });
     println!(
-        "found(no last) {found:.0} us | absent {missing:.0} us | found(at last) {still:.1} us | 3 whens {looks3:.0} us"
+        "found(no last) {found:.0} us | absent {missing:.0} us | found(at last) {still:.1} us | 3 whens {looks3:.0} us | 3 whens(reused) {looks3_cached:.0} us"
     );
 }

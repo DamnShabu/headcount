@@ -37,24 +37,47 @@ const CANDIDATES: usize = 8;
 /// sit on the grid it is shrunk to.
 const SHRUNK_ALLOWANCE: f64 = 0.08;
 
+/// Reusable buffers for [`Halvings`], kept across frames so halving does not
+/// reallocate three images every look.
+#[derive(Default)]
+pub struct HalvingCache {
+    halved: Vec<Image>,
+    sums: Vec<u16>,
+}
+
 /// A frame and its halvings, made as a search first needs them and kept for
 /// the next: one look checks every image `when` against the same frame, and
 /// halving it was the larger part of each search.
 pub struct Halvings<'a> {
     frame: &'a Image,
     halved: Vec<Image>,
+    ready: usize,
+    sums: Vec<u16>,
 }
 
 impl<'a> Halvings<'a> {
     pub fn new(frame: &'a Image) -> Self {
-        Halvings { frame, halved: Vec::new() }
+        Halvings { frame, halved: Vec::new(), ready: 0, sums: Vec::new() }
+    }
+
+    pub fn with_cache(frame: &'a Image, cache: HalvingCache) -> Self {
+        Halvings { frame, halved: cache.halved, ready: 0, sums: cache.sums }
+    }
+
+    pub fn into_cache(self) -> HalvingCache {
+        HalvingCache { halved: self.halved, sums: self.sums }
     }
 
     /// Halvings made up to `levels` deep.
     fn make(&mut self, levels: usize) {
-        while self.halved.len() < levels {
-            let next = halve(self.halved.last().unwrap_or(self.frame));
-            self.halved.push(next);
+        while self.ready < levels {
+            if self.ready == self.halved.len() {
+                self.halved.push(Image { width: 0, height: 0, rgb: Vec::new() });
+            }
+            let (done, rest) = self.halved.split_at_mut(self.ready);
+            let src = done.last().unwrap_or(self.frame);
+            halve_into(src, &mut rest[0], &mut self.sums);
+            self.ready += 1;
         }
     }
 
@@ -109,9 +132,11 @@ pub fn find_halved(
     let levels = shrink_by(template).trailing_zeros();
     halvings.make(levels as usize);
     let halvings = &*halvings;
-    let mut templates = Vec::new();
+    let mut templates: Vec<Image> = Vec::with_capacity(levels as usize);
     for l in 0..levels as usize {
-        templates.push(halve(if l == 0 { template } else { &templates[l - 1] }));
+        let mut t = Image { width: 0, height: 0, rgb: Vec::new() };
+        halve_into(if l == 0 { template } else { &templates[l - 1] }, &mut t, &mut Vec::new());
+        templates.push(t);
     }
     // Level l: the frame and image halved l times.
     let level = |l: u32| match l.checked_sub(1) {
@@ -246,27 +271,35 @@ fn shrink_by(template: &Image) -> u32 {
 
 /// `image` half the size each way, each pixel the average of the four it
 /// stands for; an odd last row or column is dropped.
-fn halve(image: &Image) -> Image {
+fn halve_into(image: &Image, out: &mut Image, sums: &mut Vec<u16>) {
     let (w, h) = ((image.width / 2) as usize, (image.height / 2) as usize);
     let row = image.width as usize * 3;
-    let mut rgb = vec![0u8; w * h * 3];
+    out.width = w as u32;
+    out.height = h as u32;
+    out.rgb.resize(w * h * 3, 0);
     // The two rows summed first, a straight pass the compiler does many
     // bytes at a time; then each pair of pixels across. Indexing all four
     // per channel, as this once did, was over half of a whole-frame find.
-    let mut sums = vec![0u16; w * 6];
-    for (y, out) in rgb.chunks_exact_mut(w * 3).enumerate() {
+    sums.resize(w * 6, 0);
+    for (y, out_row) in out.rgb.chunks_exact_mut(w * 3).enumerate() {
         let top = &image.rgb[2 * y * row..2 * y * row + w * 6];
         let bottom = &image.rgb[(2 * y + 1) * row..(2 * y + 1) * row + w * 6];
         for ((s, &t), &b) in sums.iter_mut().zip(top).zip(bottom) {
             *s = u16::from(t) + u16::from(b);
         }
-        for (o, pair) in out.as_chunks_mut::<3>().0.iter_mut().zip(sums.as_chunks::<6>().0) {
+        for (o, pair) in out_row.as_chunks_mut::<3>().0.iter_mut().zip(sums.as_chunks::<6>().0) {
             for c in 0..3 {
                 o[c] = ((pair[c] + pair[3 + c]) / 4) as u8;
             }
         }
     }
-    Image { width: w as u32, height: h as u32, rgb }
+}
+
+#[cfg(test)]
+fn halve(image: &Image) -> Image {
+    let mut out = Image { width: 0, height: 0, rgb: Vec::new() };
+    halve_into(image, &mut out, &mut Vec::new());
+    out
 }
 
 /// Every offset within [`SLACK`], nearest first: the place looked at is

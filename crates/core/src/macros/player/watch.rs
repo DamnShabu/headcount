@@ -16,7 +16,9 @@ use std::time::Instant;
 use super::{Held, Input, play_step};
 use crate::macros::grammar::when::Place;
 use crate::macros::grammar::{Handler, Sight, Step, describe, when};
-use crate::macros::sight::{Area, Eyes, Halvings, Image, SLACK, color_matches, find_halved, near};
+use crate::macros::sight::{
+    Area, Eyes, HalvingCache, Halvings, Image, SLACK, color_matches, find_halved, near,
+};
 use crate::stop::StopFlag;
 
 /// How often the frame is looked at: twenty times a second. The copy waits
@@ -34,6 +36,7 @@ const BLIND_FOR: f64 = 3.0;
 pub struct Looks {
     looks: Vec<Look>,
     area: Area,
+    halvings: HalvingCache,
 }
 
 struct Look {
@@ -102,15 +105,16 @@ impl Looks {
             looks.push(Look { sight, not: h.when.not });
         }
         let area = area.ok_or("the macro has no 'when' to look for")?.on_display();
-        Ok(Looks { looks, area })
+        Ok(Looks { looks, area, halvings: HalvingCache::default() })
     }
 
     /// Whether each `when` sees what it waits for, in a copy of the area.
     fn seen(&mut self, frame: &Image) -> Vec<bool> {
         let shows_area = self.area;
         // Halved once for every image `when` this look, not once each.
-        let mut halvings = Halvings::new(frame);
-        self.looks
+        let mut halvings = Halvings::with_cache(frame, std::mem::take(&mut self.halvings));
+        let out = self
+            .looks
             .iter_mut()
             .map(|look| {
                 let shows = match &mut look.sight {
@@ -135,7 +139,9 @@ impl Looks {
                 };
                 shows != look.not
             })
-            .collect()
+            .collect();
+        self.halvings = halvings.into_cache();
+        out
     }
 }
 
