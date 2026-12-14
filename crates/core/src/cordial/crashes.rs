@@ -50,9 +50,12 @@ pub(super) fn how(status: i32) -> String {
 /// Append one line to the client's log recording how it exited; write errors
 /// are ignored so a missing or unwritable log never hides the exit itself.
 pub(super) fn log_exit(log: &Path, status: i32) {
-    let Ok(mut file) = fs::OpenOptions::new().append(true).open(log) else {
-        return;
-    };
+    if let Ok(mut file) = fs::OpenOptions::new().append(true).open(log) {
+        write_exit(&mut file, status);
+    }
+}
+
+fn write_exit(file: &mut fs::File, status: i32) {
     let stamp = chrono::Local::now().format("%Y-%m-%d %H:%M:%S");
     let _ = writeln!(file, "[headcount {stamp}] client exited: {}", how(status));
 }
@@ -74,6 +77,11 @@ impl Crashes {
     /// unwatched: nothing it does after that could be told apart.
     pub fn watch(&self, profile: Profile, mut child: Box<dyn Child>, log: PathBuf) {
         let found = self.0.clone();
+        // Opened now and kept: a relaunch of the profile rotates the log by
+        // renaming it, and a path looked up after the exit would then be
+        // the *next* launch's log -- the exit line written into it and its
+        // first lines taken for this crash's tail.
+        let mut file = fs::OpenOptions::new().read(true).append(true).open(&log).ok();
         thread::spawn(move || {
             let status = loop {
                 match child.exited() {
@@ -82,9 +90,15 @@ impl Crashes {
                     Err(_) => return,
                 }
             };
-            log_exit(&log, status);
+            match &mut file {
+                Some(f) => write_exit(f, status),
+                None => log_exit(&log, status),
+            }
             if is_crash(status) {
-                let tail = tail(&log);
+                let tail = match &mut file {
+                    Some(f) => tail_of(f),
+                    None => tail(&log),
+                };
                 if let Ok(mut f) = found.lock() {
                     f.push(ClientCrash { profile, status, log, tail });
                 }
@@ -101,6 +115,17 @@ impl Crashes {
 /// The last lines of a log; empty when it cannot be read.
 fn tail(path: &Path) -> String {
     let text = fs::read(path).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
+    last_lines(&text)
+}
+
+fn tail_of(file: &mut fs::File) -> String {
+    use std::io::{Read, Seek};
+    let mut bytes = Vec::new();
+    let _ = file.rewind().and_then(|()| file.read_to_end(&mut bytes));
+    last_lines(&String::from_utf8_lossy(&bytes))
+}
+
+fn last_lines(text: &str) -> String {
     let lines: Vec<&str> = text.lines().collect();
     lines[lines.len().saturating_sub(TAIL_LINES)..].join("\n")
 }

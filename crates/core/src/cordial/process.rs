@@ -196,8 +196,16 @@ fn end_group(child: &mut std::process::Child) {
     let group = i32::try_from(child.id()).ok().and_then(Pid::from_raw);
     if let Some(group) = group {
         let _ = kill_process_group(group, Signal::TERM);
+        // Watched without reaping (WNOWAIT): a reaped leader frees its pid,
+        // and with it the group id the KILL below is aimed at, for any new
+        // process to take. Unreaped, the zombie keeps it ours until wait().
+        let gone = || {
+            use rustix::process::{WaitId, WaitIdOptions, waitid};
+            let flags = WaitIdOptions::EXITED | WaitIdOptions::NOHANG | WaitIdOptions::NOWAIT;
+            !matches!(waitid(WaitId::Pid(group), flags), Ok(None))
+        };
         let grace = Instant::now() + Duration::from_secs(2);
-        while Instant::now() < grace && matches!(child.try_wait(), Ok(None)) {
+        while Instant::now() < grace && !gone() {
             thread::sleep(Duration::from_millis(20));
         }
         let _ = kill_process_group(group, Signal::KILL);

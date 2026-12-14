@@ -385,8 +385,12 @@ impl CordialProfiles {
             return Ok(());
         }
         let pids: Vec<String> = pids.iter().map(u32::to_string).collect();
-        let kill: Vec<&str> =
-            std::iter::once("kill").chain(sig).chain(pids.iter().map(String::as_str)).collect();
+        // LC_ALL=C: "No such process" below is matched in English.
+        let kill: Vec<&str> = ["env", "LC_ALL=C", "kill"]
+            .into_iter()
+            .chain(sig)
+            .chain(pids.iter().map(String::as_str))
+            .collect();
         let out = self.runner.run(&self.view.argv(&kill), Duration::from_secs(10))?;
         // A client that ended between the listing and the signal is no
         // failure: kill says so for that pid and signals the rest.

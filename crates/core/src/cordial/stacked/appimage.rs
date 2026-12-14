@@ -28,6 +28,9 @@ pub fn unpack(appimage: &Path, into: &Path) -> Result<(), CordialError> {
     fs::create_dir(into).map_err(|e| io_error("could not create", into, e))?;
     // Set last: a directory the image marks read-only still takes its files.
     let mut dirs = Vec::new();
+    // Made last: a link made as it is met could point a later file's path
+    // (`usr/out -> /home/x`, then `usr/out/evil`) outside `into`.
+    let mut links = Vec::new();
     for node in image.files() {
         let Some(relative) = inside(&node.fullpath)? else { continue };
         let path = into.join(&relative);
@@ -48,12 +51,13 @@ pub fn unpack(appimage: &Path, into: &Path) -> Result<(), CordialError> {
                     .map_err(|e| unpack_error(format!("{}: {e}", relative.display())))?;
                 set_mode(&path, mode)?;
             }
-            InnerNode::Symlink(link) => {
-                symlink(&link.link, &path).map_err(|e| io_error("could not link", &path, e))?;
-            }
+            InnerNode::Symlink(link) => links.push((link.link.clone(), path)),
             // Devices, pipes and sockets: nothing a program needs from its image.
             _ => {}
         }
+    }
+    for (target, path) in links {
+        symlink(&target, &path).map_err(|e| io_error("could not link", &path, e))?;
     }
     dirs.iter().try_for_each(|(dir, mode)| set_mode(dir, *mode))
 }

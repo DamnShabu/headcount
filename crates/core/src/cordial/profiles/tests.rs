@@ -331,7 +331,7 @@ fn stopping_signals_only_the_given_profiles_clients() {
     let w = world_with(Recording::default().answer(0, pgrep, ""));
     let n = w.profiles.stop(&HashSet::from([Profile::named("main")])).unwrap();
     assert_eq!(n, 2);
-    assert_eq!(w.runner.ran()[1], ["kill", "1", "3"]);
+    assert_eq!(w.runner.ran()[1], ["env", "LC_ALL=C", "kill", "1", "3"]);
 }
 
 #[test]
@@ -355,7 +355,7 @@ fn from_a_flatpak_clients_are_found_and_stopped_on_the_host() {
         runner.ran(),
         [
             vec!["flatpak-spawn", "--host", "pgrep", "-u", &uid, "-a", "-f", "cordial-run"],
-            vec!["flatpak-spawn", "--host", "kill", "7"],
+            vec!["flatpak-spawn", "--host", "env", "LC_ALL=C", "kill", "7"],
         ]
     );
 }
@@ -419,8 +419,8 @@ fn hiding_signals_only_clients_whose_engine_can_hide() {
     assert_eq!(w.profiles.set_hidden(&which, true).unwrap(), 1);
     assert_eq!(w.profiles.set_hidden(&which, false).unwrap(), 1);
     let ran = w.runner.ran();
-    assert_eq!(ran[1], ["kill", "-USR1", "1"]);
-    assert_eq!(ran[3], ["kill", "-USR2", "1"]);
+    assert_eq!(ran[1], ["env", "LC_ALL=C", "kill", "-USR1", "1"]);
+    assert_eq!(ran[3], ["env", "LC_ALL=C", "kill", "-USR2", "1"]);
 }
 
 #[test]
@@ -480,7 +480,11 @@ fn hiding_a_macro_ready_client_asks_its_window_relay_and_never_signals_the_engin
     assert_eq!(w.profiles.set_hidden(&which, true).unwrap(), 1);
     assert_eq!(w.profiles.set_hidden(&which, false).unwrap(), 1);
     assert_eq!(*said.lock().unwrap(), ["hide", "show"]);
-    assert!(w.runner.ran().iter().all(|argv| argv[0] != "kill"), "{:?}", w.runner.ran());
+    assert!(
+        w.runner.ran().iter().all(|argv| !argv.iter().any(|a| a == "kill")),
+        "{:?}",
+        w.runner.ran()
+    );
 }
 
 #[test]
@@ -494,5 +498,5 @@ fn a_macro_ready_client_from_before_window_relays_cannot_be_hidden() {
     let p = Profile::named("rbxmgr-7");
     assert_eq!(w.profiles.window(&p).unwrap(), None);
     assert_eq!(w.profiles.set_hidden(&HashSet::from([p]), true).unwrap(), 0);
-    assert!(w.runner.ran().iter().all(|argv| argv[0] != "kill"));
+    assert!(w.runner.ran().iter().all(|argv| !argv.iter().any(|a| a == "kill")));
 }
