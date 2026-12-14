@@ -12,8 +12,7 @@
 
 use std::collections::BTreeMap;
 use std::fs::File;
-use std::io::{self, IoSlice, Read};
-use std::os::fd::AsFd;
+use std::io::{self, Read};
 use std::os::unix::fs::FileExt;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
@@ -84,8 +83,11 @@ impl Screencopy {
     /// Connect to the display at `display_file`. A compositor that cannot
     /// copy its frame out says so here, not when a `when` first looks.
     pub fn connect(display_file: &Path) -> io::Result<Self> {
+        let sock = UnixStream::connect(display_file)?;
+        // A cage that stops reading must not block Stop forever.
+        sock.set_write_timeout(Some(FRAME_WAIT * 5))?;
         let mut sc = Screencopy {
-            sock: UnixStream::connect(display_file)?,
+            sock,
             framer: Framer::default(),
             last_id: DISPLAY,
             display_file: display_file.to_owned(),
@@ -218,14 +220,9 @@ impl Screencopy {
 
     /// A request with a file descriptor passed alongside it.
     fn send_fd(&mut self, obj: u32, op: u16, body: &[u8], file: &File) -> io::Result<()> {
-        use rustix::net::{SendAncillaryBuffer, SendAncillaryMessage, SendFlags, sendmsg};
+        // Through the shared sender: it retries EINTR and finishes a short write.
         let msg = message(obj, op, body);
-        let fds = [file.as_fd()];
-        let mut space = [std::mem::MaybeUninit::uninit(); rustix::cmsg_space!(ScmRights(1))];
-        let mut control = SendAncillaryBuffer::new(&mut space);
-        control.push(SendAncillaryMessage::ScmRights(&fds));
-        sendmsg(&self.sock, &[IoSlice::new(&msg)], &mut control, SendFlags::NOSIGNAL)?;
-        Ok(())
+        crate::macros::socket::send(&self.sock, &msg, &mut vec![file.try_clone()?.into()])
     }
 
     /// One copy of `area`, start to end, on the frame object `frame`.

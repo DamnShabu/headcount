@@ -21,7 +21,7 @@ pub struct Objects {
     /// in 120ths of a notch, from the wheel event just before it.
     notches: [Option<i32>; 2],
     /// The last input, and the serial or time it came with.
-    last: Option<(u32, Heard)>,
+    last: Option<(u32, u32, Heard)>,
 }
 
 /// What an event carries for the window.
@@ -80,12 +80,16 @@ impl Objects {
         // copies of one input sent to each keyboard or pointer share; raw
         // movement with its time in microseconds, whose low word moves on.
         let stamp = if self.relatives.contains(&obj) { word(body, 4) } else { word(body, 0) };
-        let delivery = (stamp, heard);
-        if self.last.as_ref() == Some(&delivery) {
+        // A copy comes on another object; the same object saying it again
+        // (two wheel ticks in one millisecond) is a second input.
+        if let Some((was, last_stamp, last_heard)) = &self.last
+            && *was != obj
+            && *last_stamp == stamp
+            && *last_heard == heard
+        {
             return Some(Input::Again);
         }
-        let heard = delivery.1.clone();
-        self.last = Some(delivery);
+        self.last = Some((obj, stamp, heard.clone()));
         Some(Input::New(heard, time))
     }
 

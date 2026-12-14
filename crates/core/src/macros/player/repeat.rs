@@ -84,6 +84,11 @@ impl Repeats {
     }
 
     /// When the next press or let-go is due; None with nothing repeating.
+    /// When the last of them ends: its full length, not its last release.
+    pub(super) fn last_end(&self) -> Option<Instant> {
+        self.0.iter().map(|r| r.ends).max()
+    }
+
     pub(super) fn next_due(&self) -> Option<Instant> {
         self.0.iter().map(|r| r.next).min()
     }

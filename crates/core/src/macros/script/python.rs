@@ -42,8 +42,8 @@ impl Python {
         if fs::read_to_string(&file).is_ok_and(|there| there == HELPER) {
             return Ok(());
         }
-        fs::create_dir_all(&self.helper_dir)?;
-        fs::write(file, HELPER)
+        // Replaced whole: another account's python may be importing it now.
+        crate::json_file::write_bytes(&file, HELPER.as_bytes())
     }
 }
 
@@ -89,8 +89,21 @@ impl Interpreter for Python {
             }
         };
         let wait = move || {
+            // Exited, but not yet reaped (WNOWAIT): the zombie keeps the group
+            // id ours. Then reaped and marked under the lock, so `end` either
+            // signals a group that is still ours or sees it gone -- never a
+            // freed id another process has taken in between.
+            loop {
+                use rustix::process::{WaitId, WaitIdOptions, waitid};
+                match waitid(WaitId::Pid(group), WaitIdOptions::EXITED | WaitIdOptions::NOWAIT) {
+                    Err(rustix::io::Errno::INTR) => continue,
+                    _ => break,
+                }
+            }
+            let mut marked = reaped.lock().unwrap_or_else(PoisonError::into_inner);
             let status = child.wait()?;
-            *reaped.lock().unwrap_or_else(PoisonError::into_inner) = true;
+            *marked = true;
+            drop(marked);
             Ok((!status.success()).then(|| status.to_string()))
         };
         Ok(Process {

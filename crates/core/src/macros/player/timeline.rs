@@ -5,7 +5,7 @@
 
 use std::collections::BTreeMap;
 use std::io;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use super::{GLIDE_TICK, Held, Input, StopFlag};
 use crate::macros::grammar::{Step, TAP_PRESS, Timed, timeline::length};
@@ -59,9 +59,22 @@ pub(super) fn play(
     // one holding it ends: a key a `press` before the timeline holds stays
     // down, as the same hold outside a timeline leaves it.
     let mut holding: BTreeMap<u16, u32> = BTreeMap::new();
+    // Time the timeline lost to a `when` that ran, or a stall: added to every
+    // step after it, so a step that is late beyond MOST_BEHIND moves the rest
+    // with it. Without it every step due during a 2 s handler went out in one
+    // burst, a `hold w 1` becoming a press and release no game sees.
+    let mut lost = Duration::ZERO;
+    // Only a timeline that moves the pointer says where it is at the end; one
+    // that does not must leave a `when`'s move standing.
+    let points = dues.iter().any(|d| matches!(d.what, Send::MoveTo(..) | Send::Motion(..)));
     for due in dues {
-        if held.idle_until(input, start + after(due.t), stop, pick)? {
+        let target = start + after(due.t) + lost;
+        if held.idle_until(input, target, stop, pick)? {
             return Ok(());
+        }
+        let late = Instant::now().saturating_duration_since(target);
+        if late.as_secs_f64() > super::MOST_BEHIND {
+            lost += late;
         }
         match due.what {
             Send::Down(code) => match holding.get_mut(&code) {
@@ -97,8 +110,10 @@ pub(super) fn play(
             Send::Scroll(horizontal, notches) => input.scroll(horizontal, notches)?,
         }
     }
-    held.at = left_at;
-    held.idle_until(input, start + after(end), stop, pick).map(|_| ())
+    if points {
+        held.at = left_at;
+    }
+    held.idle_until(input, start + after(end) + lost, stop, pick).map(|_| ())
 }
 
 fn after(secs: f64) -> Duration {

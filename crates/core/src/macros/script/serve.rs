@@ -301,7 +301,10 @@ impl<'a> Session<'a> {
                         io::ErrorKind::TimedOut | io::ErrorKind::ResourceBusy
                     ) =>
                 {
-                    if since.elapsed() >= LOOK_FOR || self.stop.is_set() {
+                    // ResourceBusy comes back at once (an area off a shrunk
+                    // display, a failed copy): pause rather than spin and
+                    // flood the compositor for the whole LOOK_FOR.
+                    if since.elapsed() >= LOOK_FOR || self.stop.wait(0.05) {
                         return Ok(Err(format!("cannot see its window: {e}")));
                     }
                 }

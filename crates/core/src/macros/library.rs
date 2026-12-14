@@ -65,7 +65,14 @@ impl MacroLibrary {
                         lib.unread.insert(name, entry);
                         continue;
                     }
-                    None => migrate_legacy(e),
+                    // Only the old {script, ...} shape migrates. Anything else
+                    // (a newer version's entry) is kept as it was, not turned
+                    // into an empty macro the next save writes over it with.
+                    None if e.get("script").is_some_and(Value::is_string) => migrate_legacy(e),
+                    None => {
+                        lib.unread.insert(name, entry);
+                        continue;
+                    }
                 },
                 _ => {
                     lib.unread.insert(name, entry);
@@ -421,5 +428,13 @@ mod tests {
         assert!(matches!(lib.save(None, "x", "tap e", None), Err(MacroError::Name(_))));
         lib.save(None, "y", "tap e", None).unwrap();
         assert_eq!(on_disk(&dir)["x"], json!(5));
+    }
+
+    #[test]
+    fn an_entry_of_a_newer_shape_survives_a_save() {
+        let newer = json!({"steps": [{"tap": "e"}]});
+        let (dir, mut lib) = library(json!({"x": newer.clone()}));
+        lib.save(None, "y", "tap e", None).unwrap();
+        assert_eq!(on_disk(&dir)["x"], newer);
     }
 }

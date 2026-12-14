@@ -72,6 +72,15 @@ impl Windows {
     /// closes. Cage makes its window as it starts, so a window is never
     /// made hidden: there is nothing to hide before then.
     pub fn link(self: &Arc<Self>, cage: UnixStream, desktop: UnixStream) -> io::Result<()> {
+        // Sends happen with the link locked, by both pumps and by the control
+        // thread. A peer that stops reading would block one forever, and with
+        // it the other pump (which drains that peer) and every control call:
+        // a deadlock. Bounded, the connection ends instead (and is logged).
+        // shortcut: the timeout ends a stuck link rather than unlocking sends;
+        // split per-socket send locks from the shade's if it ever triggers.
+        for end in [&cage, &desktop] {
+            end.set_write_timeout(Some(std::time::Duration::from_secs(10)))?;
+        }
         let link = Arc::new(Mutex::new(Link {
             shade: Shade::default(),
             cage: cage.try_clone()?,

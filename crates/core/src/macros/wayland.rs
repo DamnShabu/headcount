@@ -9,8 +9,7 @@
 //! less than a binding library would be to ship.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::io::{self, IoSlice, Write};
-use std::os::fd::AsFd;
+use std::io::{self, Write};
 use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -122,18 +121,13 @@ impl VirtualInput {
 
     /// The keymap (xkb v1), in a memfd passed alongside the request.
     fn upload_keymap(&mut self) -> io::Result<()> {
-        use rustix::net::{SendAncillaryBuffer, SendAncillaryMessage, SendFlags, sendmsg};
         let keymap = [KEYMAP.as_bytes(), b"\0"].concat();
         let fd = rustix::fs::memfd_create("rbxmgr-keymap", rustix::fs::MemfdFlags::CLOEXEC)?;
         let mut file = std::fs::File::from(fd);
         file.write_all(&keymap)?;
         let msg = message(self.keyboard, 0, &words(&[1, keymap.len() as u32]));
-        let fds = [file.as_fd()];
-        let mut space = [std::mem::MaybeUninit::uninit(); rustix::cmsg_space!(ScmRights(1))];
-        let mut control = SendAncillaryBuffer::new(&mut space);
-        control.push(SendAncillaryMessage::ScmRights(&fds));
-        sendmsg(&self.sock, &[IoSlice::new(&msg)], &mut control, SendFlags::empty())?;
-        Ok(())
+        // Through the shared sender: EINTR, short writes, and no SIGPIPE.
+        crate::macros::socket::send(&self.sock, &msg, &mut vec![file.into()])
     }
 
     /// Events that have arrived; a protocol error is raised. Not waiting

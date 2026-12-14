@@ -138,12 +138,19 @@ impl Held<'_> {
         stop: &StopFlag,
         pick: &dyn Fn(f64, f64) -> f64,
     ) -> io::Result<bool> {
+        // A repeat is dropped at its last release, which comes before its
+        // length is up (`repeat e 1 0.5` lets go at about 0.58 s): the round
+        // waits out the length, or the next one starts early.
+        let end = self.repeats.last_end();
         while let Some(due) = self.repeats.next_due() {
             if self.idle_until(input, due, stop, pick)? {
                 return Ok(true);
             }
         }
-        Ok(false)
+        match end {
+            Some(end) => self.idle_until(input, end, stop, pick),
+            None => Ok(false),
+        }
     }
 
     /// Let go of everything still down, the last pressed first, and stop
@@ -486,11 +493,18 @@ fn glide(
     // where `b - a` overflows.
     let along =
         |a: i32, b: i32, t: f64| (f64::from(a) + (f64::from(b) - f64::from(a)) * t).round() as i32;
+    // As in a timeline: time lost to a `when` beyond MOST_BEHIND moves the
+    // rest of the glide, which would otherwise jump to its end at once.
+    let mut lost = Duration::ZERO;
     for tick in 1..=ticks {
         let t = f64::from(tick) / f64::from(ticks);
-        let due = start + Duration::from_secs_f64(secs * t);
+        let due = start + Duration::from_secs_f64(secs * t) + lost;
         if held.idle_until(input, due, stop, pick)? {
             break;
+        }
+        let late = Instant::now().saturating_duration_since(due);
+        if late.as_secs_f64() > MOST_BEHIND {
+            lost += late;
         }
         let at = (along(from.0, to.0, t), along(from.1, to.1, t));
         if held.at != Some(at) {
