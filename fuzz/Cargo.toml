@@ -1,0 +1,28 @@
+[package]
+name = "rbxmgr-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2024"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+rbxmgr-core = { path = "../crates/core" }
+
+[[bin]]
+name = "deep_link"
+path = "fuzz_targets/deep_link.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "macro_grammar"
+path = "fuzz_targets/macro_grammar.rs"
+test = false
+doc = false
+bench = false
+
+[workspace]

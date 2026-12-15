@@ -1,0 +1,6 @@
+target/
+corpus/
+artifacts/
+coverage/
+# Resolved fresh from the workspace lock; a second lock here would only go stale.
+Cargo.lock
