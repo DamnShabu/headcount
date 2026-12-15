@@ -163,6 +163,12 @@ Open them from an account's ⋮ menu, or by right-clicking its row.
     graphics.
   - **Max**: your monitor's refresh rate and the game's top graphics.
 
+  When the frame rate equals your monitor's refresh rate (High and Max, and
+  Medium on a 60 Hz screen), frames are synced to the display (FIFO) so
+  they come out evenly, at the cost of a little input latency. Choosing
+  Immediate in Stacked's settings keeps Immediate, and a Macro-Ready Window
+  never waits on the display.
+
   Low, Medium and Max set the game's graphics slider and a set of graphics
   FastFlags through Stacked (a release newer than 0.21.7). Going back to High puts your
   own slider setting back.
