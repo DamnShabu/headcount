@@ -149,9 +149,30 @@ pub fn with_performance(
     env.retain(|(k, _)| k != FPS_CAP && k != QUALITY);
     if let Some(cap) = level.fps_cap(display_hz).filter(|c| valid_fps_cap(&u64::from(*c))) {
         env.push((FPS_CAP.to_owned(), cap.to_string()));
+        if display_hz == Some(cap) {
+            env = paced_by_the_display(env);
+        }
     }
     if let Some(preset) = level.flag_preset() {
         env.push((QUALITY.to_owned(), preset.to_owned()));
+    }
+    env
+}
+
+/// `env` with FIFO in place of MAILBOX or no choice, for a client whose
+/// frame cap is the display's own refresh rate (High and Max).
+///
+/// The engine paces itself by its own timer, and MAILBOX shows whichever
+/// frame is newest at each refresh. With the two rates equal, the timer's
+/// jitter around the refresh lands some frames twice and drops others: a
+/// counter reading a steady 60 while play looks like 30 (#68). FIFO ties
+/// each frame to one refresh, at the cost of a frame or two of input
+/// latency. IMMEDIATE, chosen deliberately, is left alone, and a macro-ready
+/// client is put back on MAILBOX by [`with_nested`] afterwards.
+fn paced_by_the_display(mut env: Vec<(String, String)>) -> Vec<(String, String)> {
+    let chosen = env.iter().find(|(k, _)| k == "CORDIAL_PRESENT_MODE").map(|(_, v)| v.as_str());
+    if chosen != Some("immediate") {
+        env = replaced(env, &[("CORDIAL_PRESENT_MODE", "fifo")]);
     }
     env
 }
@@ -326,6 +347,32 @@ mod tests {
         assert_eq!(value(&max, "CORDIAL_QUALITY"), ["max"]);
         let unknown = with_performance(chosen.clone(), Performance::High, None);
         assert!(value(&unknown, "CORDIAL_FPS_CAP").is_empty(), "left to the engine to read");
+    }
+
+    #[test]
+    fn a_cap_at_the_refresh_rate_is_paced_by_the_display() {
+        for settings in [json!({}), json!({"present_mode": "mailbox"})] {
+            let chosen = env(&map(settings));
+            for level in [Performance::High, Performance::Max] {
+                let got = with_performance(chosen.clone(), level, Some(60));
+                assert_eq!(value(&got, "CORDIAL_PRESENT_MODE"), ["fifo"], "{level:?}");
+                assert_eq!(value(&got, "CORDIAL_FPS_CAP"), ["60"]);
+            }
+            // Medium's 60 is not the display's 144, and an unknown display is no cap.
+            let medium = with_performance(chosen.clone(), Performance::Medium, Some(144));
+            assert_ne!(value(&medium, "CORDIAL_PRESENT_MODE"), ["fifo"]);
+            let unknown = with_performance(chosen.clone(), Performance::High, None);
+            assert_ne!(value(&unknown, "CORDIAL_PRESENT_MODE"), ["fifo"]);
+        }
+        // Medium on a 60 Hz display is capped at the refresh rate too.
+        let medium = with_performance(env(&map(json!({}))), Performance::Medium, Some(60));
+        assert_eq!(value(&medium, "CORDIAL_PRESENT_MODE"), ["fifo"]);
+        let immediate = env(&map(json!({"present_mode": "immediate"})));
+        let high = with_performance(immediate, Performance::High, Some(60));
+        assert_eq!(value(&high, "CORDIAL_PRESENT_MODE"), ["immediate"], "a deliberate choice");
+        let nested =
+            with_nested(with_performance(env(&map(json!({}))), Performance::High, Some(60)));
+        assert_eq!(value(&nested, "CORDIAL_PRESENT_MODE"), ["mailbox"], "macros never wait");
     }
 
     #[test]
