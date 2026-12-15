@@ -396,7 +396,7 @@ impl AddAccountDialog {
         let existing = w.state().accounts.get(user.id).map(|a| a.name.clone());
         let (label, new) = match existing {
             Some(label) => (label, false),
-            None => w.state_mut().accounts.add_or_refresh(&user, chrono::Utc::now()),
+            None => w.state_mut().accounts.add_or_refresh(&user, jiff::Timestamp::now()),
         };
         let keyring = w.services().keyring.clone();
         let (to, me) = (label.clone(), Rc::downgrade(self));
@@ -405,7 +405,7 @@ impl AddAccountDialog {
             move |w, stored| match stored {
                 Ok(()) => {
                     if !new {
-                        w.state_mut().accounts.add_or_refresh(&user, chrono::Utc::now());
+                        w.state_mut().accounts.add_or_refresh(&user, jiff::Timestamp::now());
                     }
                     if new && let Some(d) = me.upgrade() {
                         let put_in = d.put_in.borrow().clone();

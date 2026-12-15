@@ -128,10 +128,11 @@ impl CrashLog {
         let when = fs::metadata(self.dir.join(SESSION))
             .and_then(|m| m.modified())
             .ok()
-            .map(|t| chrono::DateTime::<chrono::Local>::from(t).format("%Y-%m-%d %H:%M:%S"))
-            .map_or_else(|| "unknown".to_owned(), |t| t.to_string());
+            .and_then(|t| jiff::ZonedDateTime::try_from(t).ok())
+            .map(|t| t.strftime("%Y-%m-%d %H:%M:%S").to_string())
+            .unwrap_or_else(|| "unknown".to_owned());
         let log = report(version, &when, panic.as_deref(), &activity);
-        let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S");
+        let stamp = jiff::ZonedDateTime::now().strftime("%Y%m%d-%H%M%S");
         let saved = self.dir.join(format!("crash-{stamp}.log"));
         fs::write(&saved, &log)?;
         self.prune()?;

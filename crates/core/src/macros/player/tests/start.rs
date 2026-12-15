@@ -55,7 +55,7 @@ fn clients_started_together_play_from_one_moment_however_slow_each_is_to_reach()
             connect: &first_input_into(&first, slow),
             report: &|_| {},
             pick: &top,
-            now: &Local::now,
+            now: &ZonedDateTime::now,
             start,
             sight: &blind(),
         };
@@ -78,8 +78,6 @@ fn a_client_waiting_its_turn_says_until_when() {
     let (sent, closed) = (Rc::default(), Rc::default());
     let stop = StopFlag::default();
     let reports = RefCell::new(Vec::new());
-    let now =
-        || Local.with_ymd_and_hms(2026, 9, 29, 11, 59, 59).unwrap() + Duration::from_millis(700);
     let player = Player {
         display: Path::new("/run/user/1000/rbxmgr/rbxmgr-7.wayland"),
         running: &|| true,
@@ -90,7 +88,7 @@ fn a_client_waiting_its_turn_says_until_when() {
             reports.borrow_mut().push(line);
         },
         pick: &top,
-        now: &now,
+        now: &fixed_now,
         start: Instant::now() + Duration::from_secs(10),
         sight: &blind(),
     };
@@ -112,7 +110,7 @@ fn a_client_started_after_another_plays_from_step_1_while_the_first_plays_on() {
             },
             report: &|line| reports.borrow_mut().push((Instant::now(), line)),
             pick: &top,
-            now: &Local::now,
+            now: &ZonedDateTime::now,
             start,
             sight: &blind(),
         };

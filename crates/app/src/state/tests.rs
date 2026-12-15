@@ -6,7 +6,7 @@ fn state() -> (tempfile::TempDir, AppState) {
     let dir = tempfile::tempdir().unwrap();
     let paths = Paths::under(dir.path());
     let mut accounts = AccountStore::load(&paths).unwrap();
-    let now = chrono::Utc::now();
+    let now = jiff::Timestamp::now();
     for (id, name) in [(1, "a"), (2, "b")] {
         accounts
             .add_or_refresh(&User { id: UserId(id), name: name.into(), display_name: None }, now);
@@ -19,7 +19,7 @@ fn state() -> (tempfile::TempDir, AppState) {
 fn a_chip_shows_the_liveliest_state() {
     let (_d, mut s) = state();
     assert_eq!(s.chip(UserId(1)), Chip::Idle);
-    s.accounts.end_check(UserId(1), Some(false), chrono::Utc::now());
+    s.accounts.end_check(UserId(1), Some(false), jiff::Timestamp::now());
     assert_eq!(s.chip(UserId(1)), Chip::Expired);
     s.launching.insert(UserId(1));
     assert_eq!(s.chip(UserId(1)), Chip::Starting);
@@ -58,7 +58,7 @@ fn the_views_split_the_accounts_by_state_and_count_them() {
 #[test]
 fn a_group_view_shows_its_members_and_never_the_main_account() {
     let (_d, mut s) = state();
-    let g = s.accounts.add_group(chrono::Utc::now());
+    let g = s.accounts.add_group(jiff::Timestamp::now());
     s.accounts.set_group(UserId(2), Some(&g)).unwrap();
     s.accounts.make_leader(UserId(1));
     s.view = View::Group(g);
@@ -157,7 +157,7 @@ fn the_status_line_counts_clients_and_what_needs_attention() {
     s.launching.clear();
     s.failures.insert(UserId(2), "no build".into());
     assert_eq!(s.status_line(), "1 running · 1 needs attention");
-    s.accounts.end_check(UserId(1), Some(false), chrono::Utc::now());
+    s.accounts.end_check(UserId(1), Some(false), jiff::Timestamp::now());
     assert_eq!(s.status_line(), "1 running · 2 need attention");
 }
 

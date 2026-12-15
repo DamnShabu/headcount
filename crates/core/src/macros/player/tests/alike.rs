@@ -66,7 +66,7 @@ fn clients_started_together_send_the_same_input_however_slow_each_display_is() {
             connect: &display,
             report: &|_| {},
             pick: &pick,
-            now: &Local::now,
+            now: &ZonedDateTime::now,
             start,
             sight: &blind(),
         };

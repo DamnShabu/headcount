@@ -216,7 +216,7 @@ fn launching(w: &Window, panel: &Panel, acct: &Account) -> gtk::Box {
     };
     let launched = match acct.last_launch.as_deref() {
         None => "Never launched".to_owned(),
-        when => format!("Launched {}", relative_time(when, chrono::Utc::now())),
+        when => format!("Launched {}", relative_time(when, jiff::Timestamp::now())),
     };
     let sec = ds::sec("Launch", Some(lbl(&launched, "t-caption muted").upcast_ref()));
 

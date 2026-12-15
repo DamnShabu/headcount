@@ -3,13 +3,15 @@
 //! bundle's user namespace, where no set-uid program gains root. PackageKit
 //! asks polkit, so the desktop's own password prompt appears.
 
+use std::future::poll_fn;
 use std::path::Path;
+use std::pin::Pin;
 use std::sync::mpsc;
 use std::thread;
 use std::time::Duration;
 
-use zbus::blocking::{Connection, Proxy};
-use zbus::zvariant::OwnedObjectPath;
+use futures_core::Stream;
+use zbus::{Connection, OwnedObjectPath, Proxy, block_on};
 
 use super::UpdateError;
 
@@ -34,37 +36,46 @@ pub struct PackageKit;
 
 impl PackageInstaller for PackageKit {
     fn install_file(&self, file: &Path) -> Result<(), UpdateError> {
-        let conn = Connection::system().map_err(unreachable)?;
-        let daemon = Proxy::new(&conn, BUS, PATH, BUS).map_err(unreachable)?;
-        let path: OwnedObjectPath = daemon.call("CreateTransaction", &()).map_err(unreachable)?;
-        let tx = Proxy::new(&conn, BUS, path.into_inner(), TRANSACTION).map_err(failed)?;
-        // Subscribe before starting: a quick failure may come at once.
-        let signals = tx.receive_all_signals().map_err(failed)?;
+        let (tx, mut signals) = block_on(async {
+            let conn = Connection::system().await.map_err(unreachable)?;
+            let daemon = Proxy::new(&conn, BUS, PATH, BUS).await.map_err(unreachable)?;
+            let path: OwnedObjectPath =
+                daemon.call("CreateTransaction", &()).await.map_err(unreachable)?;
+            let tx =
+                Proxy::new(&conn, BUS, path.into_inner(), TRANSACTION).await.map_err(failed)?;
+            // Subscribe before starting: a quick failure may come at once.
+            let signals = tx.receive_all_signals().await.map_err(failed)?;
+            Ok::<_, UpdateError>((tx, signals))
+        })?;
         let (send, done) = mpsc::channel();
-        // The iterator has no timeout of its own; it waits on a thread that
+        // The stream has no timeout of its own; it waits on a thread that
         // ends with the transaction.
         thread::spawn(move || {
-            let mut error = None;
-            for msg in signals {
-                let header = msg.header();
-                match header.member().map(|m| m.as_str()) {
-                    Some("ErrorCode") => {
-                        error = msg.body().deserialize::<(u32, String)>().ok().map(|(_, d)| d);
+            block_on(async move {
+                let mut error = None;
+                while let Some(msg) = poll_fn(|cx| Pin::new(&mut signals).poll_next(cx)).await {
+                    let header = msg.header();
+                    match header.member().map(|m| m.as_str()) {
+                        Some("ErrorCode") => {
+                            error = msg.body().deserialize::<(u32, String)>().ok().map(|(_, d)| d);
+                        }
+                        Some("Finished") => {
+                            let exit = msg.body().deserialize::<(u32, u32)>().ok().map(|(e, _)| e);
+                            let _ = send.send((exit, error));
+                            return;
+                        }
+                        _ => {}
                     }
-                    Some("Finished") => {
-                        let exit = msg.body().deserialize::<(u32, u32)>().ok().map(|(e, _)| e);
-                        let _ = send.send((exit, error));
-                        return;
-                    }
-                    _ => {}
                 }
-            }
+            });
         });
-        // Without it the daemon may refuse to ask for the password.
-        tx.call::<_, _, ()>("SetHints", &(vec!["interactive=true"],)).map_err(failed)?;
         let files = vec![file.to_string_lossy().into_owned()];
-        // No flags: a local file is untrusted, which is what polkit asks about.
-        tx.call::<_, _, ()>("InstallFiles", &(0u64, files)).map_err(failed)?;
+        block_on(async {
+            // Without it the daemon may refuse to ask for the password.
+            tx.call::<_, _, ()>("SetHints", &(vec!["interactive=true"],)).await.map_err(failed)?;
+            // No flags: a local file is untrusted, which is what polkit asks about.
+            tx.call::<_, _, ()>("InstallFiles", &(0u64, files)).await.map_err(failed)
+        })?;
         match done.recv_timeout(TIMEOUT) {
             Ok((Some(EXIT_SUCCESS), _)) => Ok(()),
             Ok((_, Some(why))) => Err(UpdateError::Install(format!("PackageKit: {why}"))),

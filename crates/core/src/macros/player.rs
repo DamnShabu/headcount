@@ -6,7 +6,7 @@ use std::path::Path;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use chrono::{DateTime, Local};
+use jiff::ZonedDateTime;
 use rand::rngs::StdRng;
 use rand::{RngExt, SeedableRng};
 
@@ -258,7 +258,7 @@ pub struct Player<'a> {
     /// minutes of waiting otherwise looks exactly like one that does nothing.
     pub report: &'a dyn Fn(String),
     pub pick: &'a dyn Fn(f64, f64) -> f64,
-    pub now: &'a dyn Fn() -> DateTime<Local>,
+    pub now: &'a dyn Fn() -> ZonedDateTime,
     /// When its first step is due. Clients a macro is started on together
     /// share one, a little ahead: each gets ready to play in its own time,
     /// so counting from when each was ready would start them apart.
@@ -315,7 +315,7 @@ impl Player<'_> {
         let ahead = self.start.saturating_duration_since(Instant::now());
         let late = Instant::now().saturating_duration_since(self.start).as_secs_f64();
         if ahead.as_secs_f64() >= REPORTED_WAIT {
-            let until = ((self.now)() + ahead).format("%H:%M:%S");
+            let until = ((self.now)() + ahead).strftime("%H:%M:%S");
             let secs = ahead.as_secs_f64().round();
             (self.report)(format!("waiting {secs:.0}s for its turn, until {until}"));
         } else if late > MOST_BEHIND {
@@ -382,7 +382,7 @@ impl Player<'_> {
                             let until = (self.now)() + Duration::from_secs_f64(secs);
                             say(format!(
                                 "{at}: waiting {secs:.0}s, until {}",
-                                until.format("%H:%M:%S")
+                                until.strftime("%H:%M:%S")
                             ));
                         }
                         held.idle(input, secs, stop, self.pick).map_err(went_away)?;

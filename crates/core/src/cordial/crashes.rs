@@ -56,7 +56,7 @@ pub(super) fn log_exit(log: &Path, status: i32) {
 }
 
 fn write_exit(file: &mut fs::File, status: i32) {
-    let stamp = chrono::Local::now().format("%Y-%m-%d %H:%M:%S");
+    let stamp = jiff::ZonedDateTime::now().strftime("%Y-%m-%d %H:%M:%S");
     let _ = writeln!(file, "[headcount {stamp}] client exited: {}", how(status));
 }
 

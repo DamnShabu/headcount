@@ -1,8 +1,6 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use chrono::TimeZone;
-
 use super::*;
 use crate::macros::grammar::parse;
 use crate::macros::keys::{BUTTON_LEFT, BUTTON_RIGHT};
@@ -269,6 +267,13 @@ fn a_scroll_turns_the_wheel() {
     assert_eq!(*r.sent.borrow(), [Sent::Scroll(false, -3), Sent::Scroll(true, 1)]);
 }
 
+fn fixed_now() -> ZonedDateTime {
+    jiff::civil::date(2026, 9, 29)
+        .at(11, 59, 59, 700_000_000)
+        .to_zoned_datetime(jiff::tz::TimeZone::system())
+        .unwrap()
+}
+
 /// A player whose client is up when `up` says so and whose display is `input`.
 fn run(
     m: &str,
@@ -277,16 +282,14 @@ fn run(
     connect: &dyn Fn(&Path) -> io::Result<Box<dyn Input>>,
 ) -> (Result<(), MacroError>, Vec<String>) {
     let reports = RefCell::new(Vec::new());
-    // Just before a second boundary, so a short wait shows in the clock time.
-    let now =
-        || Local.with_ymd_and_hms(2026, 9, 29, 11, 59, 59).unwrap() + Duration::from_millis(700);
     let player = Player {
         display: Path::new("/run/user/1000/rbxmgr/rbxmgr-7.wayland"),
         running: up,
         connect,
         report: &|line| reports.borrow_mut().push(line),
         pick: &top,
-        now: &now,
+        // Just before a second boundary, so a short wait shows in the clock time.
+        now: &fixed_now,
         start: Instant::now(),
         sight: &blind(),
     };
@@ -326,8 +329,6 @@ fn a_playing_macro_says_each_step_it_is_at_and_the_waits_worth_watching() {
     let (sent, closed) = (Rc::default(), Rc::default());
     let stop = StopFlag::default();
     let reports = RefCell::new(Vec::new());
-    let now =
-        || Local.with_ymd_and_hms(2026, 9, 29, 11, 59, 59).unwrap() + Duration::from_millis(700);
     let player = Player {
         display: Path::new("/run/user/1000/rbxmgr/rbxmgr-7.wayland"),
         running: &|| true,
@@ -340,7 +341,7 @@ fn a_playing_macro_says_each_step_it_is_at_and_the_waits_worth_watching() {
             reports.borrow_mut().push(line);
         },
         pick: &top,
-        now: &now,
+        now: &fixed_now,
         start: Instant::now(),
         sight: &blind(),
     };

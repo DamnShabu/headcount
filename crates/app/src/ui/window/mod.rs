@@ -238,8 +238,9 @@ impl Window {
     }
 
     fn show_log(&self, line: String) {
-        let stamp = chrono::Local::now().format("%H:%M").to_string();
-        crate::crash::line(&chrono::Local::now().format("%H:%M:%S").to_string(), &line);
+        let now = jiff::ZonedDateTime::now();
+        let stamp = now.strftime("%H:%M").to_string();
+        crate::crash::line(&now.strftime("%H:%M:%S").to_string(), &line);
         self.state_mut().log(stamp, line);
         let s = self.state();
         self.0.ui.strip.show(s.activity.first());

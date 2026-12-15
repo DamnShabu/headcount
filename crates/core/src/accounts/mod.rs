@@ -10,7 +10,7 @@ mod time;
 use std::collections::HashSet;
 use std::path::PathBuf;
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde_json::Value;
 
 use crate::cordial::Performance;
@@ -160,7 +160,7 @@ impl AccountStore {
     /// the same user twice would share one Cordial profile. A new one gets
     /// its username as its label, numbered if taken, and leads if nobody
     /// does. Returns its label and whether it is new.
-    pub fn add_or_refresh(&mut self, user: &User, now: DateTime<Utc>) -> (Label, bool) {
+    pub fn add_or_refresh(&mut self, user: &User, now: Timestamp) -> (Label, bool) {
         self.checking.remove(&user.id);
         if let Ok(a) = self.get_mut(user.id) {
             a.username = Some(user.name.clone());
@@ -209,7 +209,7 @@ impl AccountStore {
         id: UserId,
         user: &User,
         place: Option<&PlaceId>,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) {
         self.checking.remove(&id);
         let Ok(a) = self.get_mut(id) else { return };
@@ -229,7 +229,7 @@ impl AccountStore {
     /// A check ended: `Some(true)` Roblox took the session, `Some(false)` it
     /// refused it, `None` nothing was learned (offline) and the last verdict
     /// stands.
-    pub fn end_check(&mut self, id: UserId, accepted: Option<bool>, now: DateTime<Utc>) {
+    pub fn end_check(&mut self, id: UserId, accepted: Option<bool>, now: Timestamp) {
         self.checking.remove(&id);
         let Ok(a) = self.get_mut(id) else { return };
         match accepted {

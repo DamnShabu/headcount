@@ -406,7 +406,10 @@ fn session(w: &Window, acct: &Account) -> gtk::Box {
             SessionState::Ok { checked: Some(when) } => (
                 "ok-circle",
                 "run",
-                format!("Signed in · checked {}", relative_time(Some(when), chrono::Utc::now())),
+                format!(
+                    "Signed in · checked {}",
+                    relative_time(Some(when), jiff::Timestamp::now())
+                ),
             ),
             SessionState::Ok { checked: None } => ("ok-circle", "run", "Signed in".to_owned()),
         };

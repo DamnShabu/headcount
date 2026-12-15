@@ -192,12 +192,16 @@ fn failed_at_once(child: &mut dyn crate::cordial::Child) -> Result<Option<i32>, 
 /// it its arguments and exit. False when it did not go in time, or the bus
 /// could not be asked (then there is nothing to wait for).
 pub fn wait_for_predecessor(limit: Duration) -> bool {
-    let Ok(conn) = zbus::blocking::Connection::session() else { return false };
-    let Ok(bus) = zbus::blocking::fdo::DBusProxy::new(&conn) else { return false };
+    let Ok(bus) = zbus::block_on(async {
+        let conn = zbus::Connection::session().await?;
+        zbus::fdo::DBusProxy::new(&conn).await
+    }) else {
+        return false;
+    };
     let Ok(name) = zbus::names::BusName::try_from(APP_ID) else { return false };
     let deadline = Instant::now() + limit;
     while Instant::now() < deadline {
-        match bus.name_has_owner(name.clone()) {
+        match zbus::block_on(bus.name_has_owner(name.clone())) {
             Ok(false) => return true,
             Ok(true) => std::thread::sleep(Duration::from_millis(100)),
             Err(_) => return false,

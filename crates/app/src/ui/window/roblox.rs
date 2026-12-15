@@ -122,7 +122,7 @@ impl Window {
                     .collect::<Vec<_>>()
             },
             |w, verdicts| {
-                let now = chrono::Utc::now();
+                let now = jiff::Timestamp::now();
                 for (id, verdict) in verdicts {
                     w.state_mut().accounts.end_check(id, verdict, now);
                 }

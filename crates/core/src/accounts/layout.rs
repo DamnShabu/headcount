@@ -3,7 +3,7 @@
 //! join order), `group` (a group id) -- so a rename carries them along; the
 //! groups themselves are groups.json.
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 
 use super::{Account, AccountError, AccountStore, Group};
 use crate::types::{PlaceId, UserId};
@@ -134,8 +134,8 @@ impl AccountStore {
     }
 
     /// A new, open, empty group. Returns its id.
-    pub fn add_group(&mut self, now: DateTime<Utc>) -> String {
-        let base = format!("g{}", now.timestamp_millis());
+    pub fn add_group(&mut self, now: Timestamp) -> String {
+        let base = format!("g{}", now.as_millisecond());
         let mut id = base.clone();
         let mut n = 2;
         while self.groups.iter().any(|g| g.id == id) {
@@ -343,7 +343,7 @@ mod tests {
     #[test]
     fn groups_are_added_and_deleted_without_losing_accounts() {
         let mut s = grouped();
-        let now = chrono::Utc::now();
+        let now = Timestamp::now();
         let a = s.add_group(now);
         let b = s.add_group(now);
         assert_ne!(a, b, "two groups added at once still get their own ids");

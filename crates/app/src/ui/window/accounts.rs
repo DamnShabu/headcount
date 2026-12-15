@@ -293,7 +293,7 @@ impl Window {
     // -- groups -----------------------------------------------------------
     /// A new group, and its settings open to name it.
     pub fn add_group(&self) {
-        let gid = self.state_mut().accounts.add_group(chrono::Utc::now());
+        let gid = self.state_mut().accounts.add_group(jiff::Timestamp::now());
         self.changed();
         GroupSettings::open(self, &gid);
     }

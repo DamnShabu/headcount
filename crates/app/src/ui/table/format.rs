@@ -3,7 +3,7 @@
 
 use std::time::Duration;
 
-use chrono::Utc;
+use jiff::Timestamp;
 use rbxmgr_core::accounts::relative_time;
 
 /// How long a client has run: "31 s", "48 m", "2 h 14 m", "3 d 4 h".
@@ -19,7 +19,7 @@ pub fn uptime(d: Duration) -> String {
 
 /// When an idle account last launched: "3 d ago", or "Never".
 pub fn last_ran(iso: Option<&str>) -> String {
-    match relative_time(iso, Utc::now()).as_str() {
+    match relative_time(iso, Timestamp::now()).as_str() {
         "never launched" => "Never".to_owned(),
         "just now" => "Just now".to_owned(),
         r => spaced(r),
@@ -64,7 +64,8 @@ mod tests {
     #[test]
     fn last_ran_reads_as_words() {
         assert_eq!(last_ran(None), "Never");
-        let ago = |secs: i64| (Utc::now() - chrono::Duration::seconds(secs)).to_rfc3339();
+        let ago =
+            |secs: i64| (Timestamp::now() - jiff::SignedDuration::from_secs(secs)).to_string();
         assert_eq!(last_ran(Some(&ago(3 * 86_400 + 30))), "3 d ago");
         assert_eq!(last_ran(Some(&ago(34 * 60 + 5))), "34 m ago");
         assert_eq!(last_ran(Some("2020-03-04T00:00:00Z")), "2020-03-04");

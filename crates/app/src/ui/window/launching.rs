@@ -239,7 +239,7 @@ impl Window {
                     }
                     s.joining.retain(|id| !joining.contains(id));
                     if let Ok(Ok(report)) = &result {
-                        let now = chrono::Utc::now();
+                        let now = jiff::Timestamp::now();
                         for id in &report.expired {
                             s.accounts.end_check(*id, Some(false), now);
                             s.failures.remove(id);

@@ -6,12 +6,14 @@
 //! which only this user's processes can reach -- the same trade Cordial makes.
 
 use std::collections::HashMap;
+use std::future::poll_fn;
+use std::pin::Pin;
 use std::sync::mpsc;
 use std::thread;
 use std::time::Duration;
 
-use zbus::blocking::{Connection, Proxy};
-use zbus::zvariant::{ObjectPath, OwnedObjectPath, OwnedValue, Value};
+use futures_core::Stream;
+use zbus::{Connection, ObjectPath, OwnedObjectPath, OwnedVariant, Proxy, Variant, block_on};
 
 use super::{Attrs, KeyringError, Secrets};
 
@@ -43,68 +45,74 @@ pub struct DbusSecrets {
 
 impl DbusSecrets {
     pub fn connect() -> Result<Self, KeyringError> {
-        let conn = zbus::blocking::connection::Builder::session()
-            .map_err(service)?
-            .method_timeout(CALL_TIMEOUT)
-            .build()
-            .map_err(service)?;
+        let conn =
+            block_on(zbus::connection::Builder::session().method_timeout(CALL_TIMEOUT).build())
+                .map_err(service)?;
         Ok(DbusSecrets { conn })
     }
 
-    fn proxy<'a>(
+    async fn proxy<'a>(
         &self,
         path: impl Into<ObjectPath<'a>>,
         iface: &'a str,
     ) -> Result<Proxy<'a>, KeyringError> {
-        Proxy::new(&self.conn, BUS, path.into(), iface).map_err(service)
+        Proxy::new(&self.conn, BUS, path.into(), iface).await.map_err(service)
     }
 
-    fn service(&self) -> Result<Proxy<'static>, KeyringError> {
-        Proxy::new(&self.conn, BUS, SERVICE_PATH, SERVICE).map_err(service)
+    async fn service(&self) -> Result<Proxy<'static>, KeyringError> {
+        Proxy::new(&self.conn, BUS, SERVICE_PATH, SERVICE).await.map_err(service)
     }
 
-    fn default_collection(&self) -> Result<OwnedObjectPath, KeyringError> {
+    async fn default_collection(&self) -> Result<OwnedObjectPath, KeyringError> {
         let path: OwnedObjectPath =
-            self.service()?.call("ReadAlias", &("default",)).map_err(service)?;
+            self.service().await?.call("ReadAlias", &("default",)).await.map_err(service)?;
         if path.as_str() == "/" {
             return Err(KeyringError::Service("there is no default keyring collection".into()));
         }
         Ok(path)
     }
 
-    fn session(&self) -> Result<OwnedObjectPath, KeyringError> {
-        let (_, session): (OwnedValue, OwnedObjectPath) =
-            self.service()?.call("OpenSession", &("plain", Value::from(""))).map_err(service)?;
+    async fn session(&self) -> Result<OwnedObjectPath, KeyringError> {
+        let (_, session): (OwnedVariant, OwnedObjectPath) = self
+            .service()
+            .await?
+            .call("OpenSession", &("plain", Variant::from("")))
+            .await
+            .map_err(service)?;
         Ok(session)
     }
 
     /// Close a session [`Self::session`] opened. The service keeps every
     /// unclosed one until the connection drops, and a launch asks for the
     /// cookie every few seconds. Best-effort: the secret was already moved.
-    fn close(&self, session: &OwnedObjectPath) {
-        if let Ok(p) = self.proxy(session.as_ref(), "org.freedesktop.Secret.Session") {
-            let _ = p.call::<_, _, ()>("Close", &());
+    async fn close(&self, session: &OwnedObjectPath) {
+        if let Ok(p) = self.proxy(session.as_ref(), "org.freedesktop.Secret.Session").await {
+            let _ = p.call::<_, _, ()>("Close", &()).await;
         }
     }
 
     /// Unlocked items carrying at least `attrs`: the service matches a
     /// subset, so an entry secret-tool wrote with an extra xdg:schema is
     /// found too.
-    fn search(&self, attrs: &Attrs) -> Result<Vec<OwnedObjectPath>, KeyringError> {
+    async fn search(&self, attrs: &Attrs) -> Result<Vec<OwnedObjectPath>, KeyringError> {
         let (unlocked, _locked): (Vec<OwnedObjectPath>, Vec<OwnedObjectPath>) =
-            self.service()?.call("SearchItems", &(as_dict(attrs),)).map_err(service)?;
+            self.service().await?.call("SearchItems", &(as_dict(attrs),)).await.map_err(service)?;
         Ok(unlocked)
     }
 
     /// A delete the service answers with a prompt has not happened: the item
     /// is still there, so it is an error rather than a quiet success.
-    fn delete_items(
+    async fn delete_items(
         &self,
         items: impl IntoIterator<Item = OwnedObjectPath>,
     ) -> Result<(), KeyringError> {
         for item in items {
-            let prompt: OwnedObjectPath =
-                self.proxy(item.as_ref(), ITEM)?.call("Delete", &()).map_err(service)?;
+            let prompt: OwnedObjectPath = self
+                .proxy(item.as_ref(), ITEM)
+                .await?
+                .call("Delete", &())
+                .await
+                .map_err(service)?;
             if prompt.as_str() != "/" {
                 return Err(KeyringError::Locked(
                     "the keyring is locked -- unlock it and try again".into(),
@@ -116,22 +124,24 @@ impl DbusSecrets {
 
     /// Run a prompt the service handed back, and wait for its answer.
     fn prompt(&self, path: &OwnedObjectPath) -> Result<(), KeyringError> {
-        let prompt =
-            Proxy::new(&self.conn, BUS, path.clone().into_inner(), PROMPT).map_err(service)?;
-        // Subscribe before prompting: the answer may come back at once.
-        let mut completed = prompt.receive_signal("Completed").map_err(service)?;
+        let (prompt, mut completed) = block_on(async {
+            let prompt = Proxy::new(&self.conn, BUS, path.clone().into_inner(), PROMPT).await?;
+            // Subscribe before prompting: the answer may come back at once.
+            let completed = prompt.receive_signal("Completed").await?;
+            Ok::<_, zbus::Error>((prompt, completed))
+        })
+        .map_err(service)?;
         let (tx, rx) = mpsc::channel();
-        // The signal iterator has no timeout of its own, so it waits on a
+        // The signal stream has no timeout of its own, so it waits on a
         // thread of its own. An unanswered prompt leaves that thread parked
         // until the prompt is closed, which ends it.
         thread::spawn(move || {
-            let dismissed = completed
-                .next()
-                .and_then(|m| m.body().deserialize::<(bool, OwnedValue)>().ok())
+            let dismissed = block_on(poll_fn(|cx| Pin::new(&mut completed).poll_next(cx)))
+                .and_then(|m| m.body().deserialize::<(bool, OwnedVariant)>().ok())
                 .map(|(dismissed, _)| dismissed);
             let _ = tx.send(dismissed);
         });
-        prompt.call::<_, _, ()>("Prompt", &("",)).map_err(service)?;
+        block_on(prompt.call::<_, _, ()>("Prompt", &("",))).map_err(service)?;
         match rx.recv_timeout(PROMPT_TIMEOUT) {
             Ok(Some(false)) => Ok(()),
             Ok(Some(true)) => {
@@ -148,15 +158,22 @@ impl DbusSecrets {
 
 impl Secrets for DbusSecrets {
     fn lookup(&self, attrs: &Attrs) -> Result<Option<String>, KeyringError> {
-        let Some(item) = self.search(attrs)?.into_iter().next() else {
-            return Ok(None);
-        };
-        let session = self.session()?;
-        let secrets: Result<HashMap<OwnedObjectPath, Secret>, _> =
-            self.service()?.call("GetSecrets", &(vec![item.clone()], session.clone()));
-        self.close(&session);
-        let secrets = secrets.map_err(service)?;
-        Ok(secrets.get(&item).map(|(_, _, value, _)| String::from_utf8_lossy(value).into_owned()))
+        block_on(async {
+            let Some(item) = self.search(attrs).await?.into_iter().next() else {
+                return Ok(None);
+            };
+            let session = self.session().await?;
+            let secrets: Result<HashMap<OwnedObjectPath, Secret>, _> = self
+                .service()
+                .await?
+                .call("GetSecrets", &(vec![item.clone()], session.clone()))
+                .await;
+            self.close(&session).await;
+            let secrets = secrets.map_err(service)?;
+            Ok(secrets
+                .get(&item)
+                .map(|(_, _, value, _)| String::from_utf8_lossy(value).into_owned()))
+        })
     }
 
     /// The new item is created before any old one goes, so a store that
@@ -167,34 +184,38 @@ impl Secrets for DbusSecrets {
     /// xdg:schema, so it would survive beside the new one as a stale second
     /// answer to every lookup.
     fn store(&self, attrs: &Attrs, label: &str, secret: &str) -> Result<(), KeyringError> {
-        let before = self.search(attrs)?;
-        let collection = self.default_collection()?;
-        let props: HashMap<&str, Value> = HashMap::from([
-            ("org.freedesktop.Secret.Item.Label", Value::from(label)),
-            ("org.freedesktop.Secret.Item.Attributes", Value::from(as_dict(attrs))),
-        ]);
-        let session = self.session()?;
-        let value: Secret = (
-            session.clone(),
-            Vec::new(),
-            secret.as_bytes().to_vec(),
-            "text/plain; charset=utf8".to_owned(),
-        );
-        let created: Result<(OwnedObjectPath, OwnedObjectPath), _> = self
-            .proxy(collection.as_ref(), COLLECTION)
-            .and_then(|p| p.call("CreateItem", &(props, value, true)).map_err(service));
-        self.close(&session);
-        let (item, prompt) = created?;
-        if prompt.as_str() != "/" {
-            return Err(KeyringError::Locked(
-                "the keyring is locked -- unlock it and try again".into(),
-            ));
-        }
-        self.delete_items(before.into_iter().filter(|old| *old != item))
+        block_on(async {
+            let before = self.search(attrs).await?;
+            let collection = self.default_collection().await?;
+            let props: HashMap<&str, Variant<'_>> = HashMap::from([
+                ("org.freedesktop.Secret.Item.Label", Variant::from(label)),
+                ("org.freedesktop.Secret.Item.Attributes", Variant::from(as_dict(attrs))),
+            ]);
+            let session = self.session().await?;
+            let value: Secret = (
+                session.clone(),
+                Vec::new(),
+                secret.as_bytes().to_vec(),
+                "text/plain; charset=utf8".to_owned(),
+            );
+            let created: Result<(OwnedObjectPath, OwnedObjectPath), _> =
+                match self.proxy(collection.as_ref(), COLLECTION).await {
+                    Ok(p) => p.call("CreateItem", &(props, value, true)).await.map_err(service),
+                    Err(e) => Err(e),
+                };
+            self.close(&session).await;
+            let (item, prompt) = created?;
+            if prompt.as_str() != "/" {
+                return Err(KeyringError::Locked(
+                    "the keyring is locked -- unlock it and try again".into(),
+                ));
+            }
+            self.delete_items(before.into_iter().filter(|old| *old != item)).await
+        })
     }
 
     fn clear(&self, attrs: &Attrs) -> Result<(), KeyringError> {
-        self.delete_items(self.search(attrs)?)
+        block_on(async { self.delete_items(self.search(attrs).await?).await })
     }
 
     /// The login keyring is not necessarily unlocked: on a machine that
@@ -202,23 +223,37 @@ impl Secrets for DbusSecrets {
     /// user unlocks it. libsecret does not prompt on its own, so the unlock
     /// is asked for explicitly, which routes it through the desktop's prompter.
     fn unlock(&self) -> Result<(), KeyringError> {
-        let collection = self.default_collection()?;
-        let locked: bool =
-            self.proxy(collection.as_ref(), COLLECTION)?.get_property("Locked").map_err(service)?;
-        if !locked {
-            return Ok(());
+        let prompt = block_on(async {
+            let collection = self.default_collection().await?;
+            let locked: bool = self
+                .proxy(collection.as_ref(), COLLECTION)
+                .await?
+                .get_property("Locked")
+                .await
+                .map_err(service)?;
+            if !locked {
+                return Ok(None);
+            }
+            let (unlocked, prompt): (Vec<OwnedObjectPath>, OwnedObjectPath) = self
+                .service()
+                .await?
+                .call("Unlock", &(vec![collection],))
+                .await
+                .map_err(service)?;
+            if !unlocked.is_empty() {
+                return Ok(None);
+            }
+            if prompt.as_str() == "/" {
+                return Err(KeyringError::Locked(
+                    "the keyring stayed locked and offered no prompt".into(),
+                ));
+            }
+            Ok(Some(prompt))
+        })?;
+        match prompt {
+            Some(prompt) => self.prompt(&prompt),
+            None => Ok(()),
         }
-        let (unlocked, prompt): (Vec<OwnedObjectPath>, OwnedObjectPath) =
-            self.service()?.call("Unlock", &(vec![collection],)).map_err(service)?;
-        if !unlocked.is_empty() {
-            return Ok(());
-        }
-        if prompt.as_str() == "/" {
-            return Err(KeyringError::Locked(
-                "the keyring stayed locked and offered no prompt".into(),
-            ));
-        }
-        self.prompt(&prompt)
     }
 }
 

@@ -306,7 +306,7 @@ impl Window {
                     // The receiver only goes away with the main loop.
                     let _ = progress.send_blocking(text);
                 };
-                let now = chrono::Local::now;
+                let now = jiff::ZonedDateTime::now;
                 let pick = seed.picker();
                 let open = |p: &std::path::Path| -> std::io::Result<Box<dyn Eyes + Send>> {
                     Ok(Box::new(Screencopy::connect(p)?))

@@ -152,7 +152,7 @@ pub fn session_sec(w: &Window, acct: &Account) -> gtk::Box {
             SessionState::Ok { checked: Some(when) } => (
                 format!(
                     "Signed in · Roblox took it {}",
-                    relative_time(Some(when), chrono::Utc::now())
+                    relative_time(Some(when), jiff::Timestamp::now())
                 ),
                 "run",
             ),

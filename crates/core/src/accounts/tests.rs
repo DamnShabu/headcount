@@ -1,6 +1,5 @@
 use std::fs;
 
-use chrono::TimeZone;
 use serde_json::json;
 
 use super::*;
@@ -34,8 +33,8 @@ pub(in crate::accounts) fn store(
     }
 }
 
-fn now() -> DateTime<Utc> {
-    Utc.with_ymd_and_hms(2026, 9, 29, 12, 0, 0).unwrap()
+fn now() -> Timestamp {
+    "2026-09-29T12:00:00Z".parse().unwrap()
 }
 
 fn user(id: u64, name: &str) -> User {

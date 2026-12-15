@@ -43,7 +43,7 @@ fn play_seeing(
         connect: &recording_into(&sent, &closed, None),
         report: &|line| reports.borrow_mut().push(line),
         pick: &top,
-        now: &Local::now,
+        now: &ZonedDateTime::now,
         start: Instant::now(),
         sight: &Sight { open: &open, image: &no_image },
     };
