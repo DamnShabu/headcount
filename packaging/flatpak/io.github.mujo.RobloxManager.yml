@@ -145,7 +145,7 @@ modules:
         CC: clang
         CXX: clang++
         CARGO_HOME: /run/build/cordial/cargo
-        CORDIAL_GIT_SHA: f260446-mujo
+        CORDIAL_GIT_SHA: 7215fbc-mujo
     build-commands:
       # mcpelauncher-linker reaches bionic's headers through symlinks in
       # include/ (android -> ../bionic/libc/include/android/, and eight more).
@@ -179,7 +179,7 @@ modules:
       # with it.
       - type: git
         url: https://github.com/DamnShabu/stacked
-        commit: f260446011f1cae04495f4f94bcecf4b28cf58e3
+        commit: 7215fbc6709a5a0c13282aea61de99c37783a323
         disable-submodules: true
       - type: git
         url: https://github.com/ChristopherHX/libjnivm
