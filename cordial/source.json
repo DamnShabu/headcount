@@ -1,9 +1,9 @@
 {
   "owner": "DamnShabu",
   "repo": "stacked",
-  "rev": "fcb7de372779ef8619e32075e3ed6f1ae839fe62",
-  "hash": "sha256-tA9ziUug5BTyr4dohRN2rq4pFWrIA7Vwv4Inbq7vqVI=",
-  "version": "0.26.4",
+  "rev": "f260446011f1cae04495f4f94bcecf4b28cf58e3",
+  "hash": "sha256-nxlCDOgUbDvqYhglVN6zsBUU6ddbZWzrPdSDFjk1lgQ=",
+  "version": "0.26.5",
   "patches": [
     "0002-cordial-fetch-cli.patch"
   ]
